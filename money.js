@@ -167,7 +167,18 @@ window.Money = (() => {
     const shown = filterCat ? list.filter((t) => t.categoryId === filterCat) : list;
     const byDate = {};
     for (const t of [...shown].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)) (byDate[t.date] ||= []).push(t);
-    const history = Object.entries(byDate)
+    // รายรับที่ปักเป็น "รายการแรกของเดือน" → หัวข้อ "ต้นเดือน" บนสุด
+    const pinned = shown.filter((t) => t.first).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+    for (const t of pinned) {
+      const items = byDate[t.date];
+      items.splice(items.indexOf(t), 1);
+      if (!items.length) delete byDate[t.date];
+    }
+    const pinnedNet = pinned.reduce((s, t) => s + (t.type === 'income' ? t.amount : -t.amount), 0);
+    const pinnedHtml = pinned.length ? `
+        <div class="month-head"><span>${ico('pin')} ต้นเดือน</span><span>${pinnedNet >= 0 ? '+' : '−'}${fmt(Math.abs(pinnedNet))}</span></div>
+        <div class="card entry-list">${pinned.map((t) => txnRow(t, true)).join('')}</div>` : '';
+    const history = pinnedHtml + Object.entries(byDate)
       .map(([d, items]) => {
         const net = items.reduce((s, t) => s + (t.type === 'income' ? t.amount : -t.amount), 0);
         return `
@@ -229,10 +240,11 @@ window.Money = (() => {
     `;
   }
 
-  function txnRow(t) {
+  function txnRow(t, showDate = false) {
     const c = catOf(t.categoryId);
     const label = t.note || c.name;
     const tags = [c.name];
+    if (showDate) tags.unshift(fmtDay(t.date));
     if (t.recurringId) tags.push('ประจำ');
     const le = linkedEntry(t);
     if (le && goalName(le.goalId)) tags.push('→ ' + goalName(le.goalId));
@@ -378,6 +390,7 @@ window.Money = (() => {
 
   function setTxnType(type, selected, preferGoal) {
     txnForm.ttype.value = type;
+    q('#txnFirstWrap').hidden = type !== 'income';
     q('#txnDialogTitle').textContent = (txnCtx.txnId ? 'แก้ไข' : 'บันทึก') + (type === 'income' ? 'รายรับ' : 'รายจ่าย');
     let first = true;
     renderCatGrid(q('#txnCats'), txnForm.categoryId, type, selected, (cid) => {
@@ -397,6 +410,7 @@ window.Money = (() => {
     txnForm.date.value = t?.date || (r ? dateInMonth(ctx.period, r.day) : defDate);
     txnForm.note.value = t?.note ?? r?.name ?? '';
     txnForm.goalId.innerHTML = '';
+    txnForm.first.checked = !!(t ? t.first : r?.first);
     const le = t ? linkedEntry(t) : null;
     const preferGoal = t ? (le ? le.goalId : '') : r ? (r.goalId && goalById(r.goalId) ? r.goalId : '') : undefined;
     setTxnType(type, t?.categoryId || r?.categoryId, preferGoal);
@@ -424,6 +438,7 @@ window.Money = (() => {
       categoryId: txnForm.categoryId.value,
       date: txnForm.date.value || today(),
       note: txnForm.note.value.trim(),
+      first: txnForm.ttype.value === 'income' && txnForm.first.checked,
     };
     const goalId = q('#txnGoalWrap').hidden ? '' : txnForm.goalId.value;
     let t;
@@ -442,9 +457,9 @@ window.Money = (() => {
     toast(t.goalEntryId ? `ออม ${fmt(amount)} เข้า "${goalName(goalId)}" แล้ว` : `${data.type === 'income' ? 'รายรับ' : 'รายจ่าย'} ${fmt(amount)} บันทึกแล้ว`);
   });
 
-  q('#txnDeleteBtn').addEventListener('click', () => {
+  q('#txnDeleteBtn').addEventListener('click', async () => {
     const t = state.txns.find((x) => x.id === txnCtx.txnId);
-    if (!confirm(linkedEntry(t) ? 'ลบรายการนี้? ยอดฝากในเป้าออมที่ผูกไว้จะถูกลบด้วย' : 'ลบรายการนี้?')) return;
+    if (!(await askConfirm({ title: 'ลบรายการนี้?', text: linkedEntry(t) ? 'ยอดในเป้าที่ผูกไว้จะถูกลบด้วย' : '', ok: 'ลบ', danger: true }))) return;
     deleteTxn(t.id);
     save();
     txnDialog.close();
@@ -485,6 +500,7 @@ window.Money = (() => {
       id: uid(), createdAt: Date.now(), type: r.type, amount: r.amount, categoryId: r.categoryId,
       date: dateInMonth(ym, r.day), note: r.name, recurringId: r.id, period: ym,
     };
+    if (r.type === 'income' && r.first) t.first = true;
     state.txns.push(t);
     linkTxnToGoal(t, r.goalId);
     save();
@@ -586,6 +602,7 @@ window.Money = (() => {
 
   function setRecType(type, selected, preferGoal) {
     recForm.rtype.value = type;
+    q('#recFirstWrap').hidden = type !== 'income';
     let first = true;
     renderCatGrid(q('#recCats'), recForm.categoryId, type, selected, (cid) => {
       toggleGoalPick(q('#recGoalWrap'), recForm.goalId, type, cid, first ? preferGoal : undefined);
@@ -601,6 +618,7 @@ window.Money = (() => {
     recForm.amount.value = r?.amount ?? '';
     recForm.day.value = r?.day ?? new Date().getDate();
     recForm.goalId.innerHTML = '';
+    recForm.first.checked = !!r?.first;
     setRecType(r?.type || 'expense', r?.categoryId, r ? (r.goalId && goalById(r.goalId) ? r.goalId : '') : undefined);
     q('#recDeleteBtn').hidden = !r;
     q('#recCalBtn').hidden = !r;
@@ -619,6 +637,7 @@ window.Money = (() => {
     if (!name || !(amount > 0) || !recForm.categoryId.value) return;
     const data = { type: recForm.rtype.value, name, amount, day, categoryId: recForm.categoryId.value };
     data.goalId = q('#recGoalWrap').hidden ? '' : recForm.goalId.value;
+    data.first = data.type === 'income' && recForm.first.checked;
     if (editingRecId) Object.assign(state.recurring.find((x) => x.id === editingRecId), data);
     else state.recurring.push({ id: uid(), createdAt: Date.now(), startMonth: curMonth(), skips: [], ...data });
     save();
@@ -641,9 +660,9 @@ window.Money = (() => {
     });
   });
 
-  q('#recDeleteBtn').addEventListener('click', () => {
+  q('#recDeleteBtn').addEventListener('click', async () => {
     const r = state.recurring.find((x) => x.id === editingRecId);
-    if (!confirm(`ลบรายการประจำ "${r.name}"? (รายการที่ยืนยันไปแล้วยังอยู่)`)) return;
+    if (!(await askConfirm({ title: `ลบรายการประจำ "${r.name}"?`, text: 'รายการที่ยืนยันไปแล้วยังอยู่', ok: 'ลบ', danger: true }))) return;
     state.recurring = state.recurring.filter((x) => x.id !== editingRecId);
     save();
     recFormDialog.close();
@@ -726,10 +745,10 @@ window.Money = (() => {
     render({ keepScroll: true });
   });
 
-  q('#catDeleteBtn').addEventListener('click', () => {
+  q('#catDeleteBtn').addEventListener('click', async () => {
     const c = catById(catCtx.id);
     const n = state.txns.filter((t) => t.categoryId === c.id).length;
-    if (!confirm(`ลบหมวด "${c.name}"?${n ? ` (${n} รายการเดิมจะแสดงเป็น "ไม่มีหมวด")` : ''}`)) return;
+    if (!(await askConfirm({ title: `ลบหมวด "${c.name}"?`, text: n ? `${n} รายการเดิมจะแสดงเป็น "ไม่มีหมวด"` : '', ok: 'ลบ', danger: true }))) return;
     state.categories = state.categories.filter((x) => x.id !== c.id);
     save();
     catFormDialog.close();

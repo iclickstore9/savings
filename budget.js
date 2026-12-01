@@ -167,7 +167,7 @@ window.Budget = (() => {
     renderForm();
   });
 
-  body.addEventListener('click', (ev) => {
+  body.addEventListener('click', async (ev) => {
     const p = getPlan(true);
     const add = ev.target.closest('[data-bp-add]');
     if (add) {
@@ -186,7 +186,7 @@ window.Budget = (() => {
       return;
     }
     if (ev.target.closest('#bpReset')) {
-      if (!confirm('รีเซ็ต? ยอดที่ลองแก้, รายการที่ติ๊กออก และรับ/จ่ายอื่นๆ จะถูกล้าง')) return;
+      if (!(await askConfirm({ title: 'รีเซ็ตแผน?', text: 'ยอดที่ลองแก้, รายการที่ติ๊กออก และรับ/จ่ายอื่นๆ จะถูกล้าง', ok: 'รีเซ็ต', icon: 'refresh-cw' }))) return;
       Object.assign(p, { overrides: {}, excluded: [], extras: [] });
       save();
       renderForm();

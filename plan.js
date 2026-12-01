@@ -359,7 +359,7 @@ planBody.addEventListener('input', (ev) => {
   updatePlanResult();
 });
 
-planBody.addEventListener('click', (ev) => {
+planBody.addEventListener('click', async (ev) => {
   const p = planOf();
   const add = ev.target.closest('[data-add]');
   if (add) {
@@ -394,7 +394,7 @@ planBody.addEventListener('click', (ev) => {
     return;
   }
   if (ev.target.closest('#planReset')) {
-    if (!confirm('ล้างค่าคาดการณ์ทั้งหมดของเป้านี้?')) return;
+    if (!(await askConfirm({ title: 'ล้างค่าคาดการณ์?', text: 'ค่าที่กรอกไว้ทั้งหมดของเป้านี้จะถูกล้าง', ok: 'ล้าง', icon: 'refresh-cw' }))) return;
     goalById(planGoalId).plan = defaultPlan();
     save();
     renderPlanForm();

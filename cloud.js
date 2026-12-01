@@ -289,19 +289,19 @@ async function main() {
     $('#loginChoiceInfo').textContent = `ในเครื่องนี้มี ${parts.join(', ')} รายการ จะทำยังไงกับข้อมูลนี้เมื่อเข้าสู่ระบบ?`;
     choiceDialog.showModal();
   });
-  choiceDialog.addEventListener('click', (ev) => {
+  choiceDialog.addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-choice]');
     if (!b) return;
     const choice = b.dataset.choice;
     if (choice === 'export') return $('#exportBtn').click();
-    if (choice === 'cloud' && !confirm('ยืนยันล้างข้อมูลในเครื่องนี้? ข้อมูลที่ยังไม่เคยขึ้นคลาวด์จะหายไป')) return;
+    if (choice === 'cloud' && !(await window.askConfirm({ title: 'ล้างข้อมูลในเครื่องนี้?', text: 'ข้อมูลที่ยังไม่เคยขึ้นคลาวด์จะหายไป', ok: 'ล้างแล้วใช้ของคลาวด์', danger: true }))) return;
     localStorage.setItem(CHOICE_KEY, choice);
     choiceDialog.close();
     signIn();
   });
 
   el.logout.addEventListener('click', async () => {
-    if (!confirm('ออกจากระบบ? ข้อมูลยังอยู่ในเครื่องนี้และบนคลาวด์ แต่จะไม่ซิงก์จนกว่าจะเข้าสู่ระบบใหม่')) return;
+    if (!(await window.askConfirm({ title: 'ออกจากระบบ?', text: 'ข้อมูลยังอยู่ในเครื่องนี้และบนคลาวด์ แต่จะไม่ซิงก์จนกว่าจะเข้าสู่ระบบใหม่', ok: 'ออกจากระบบ', icon: 'log-out' }))) return;
     localStorage.removeItem(SYNC_KEY);
     await A.signOut(auth);
     bridge.toast('ออกจากระบบแล้ว');

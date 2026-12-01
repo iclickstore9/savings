@@ -2,7 +2,7 @@
 
 /* ================= ข้อมูล ================= */
 const STORAGE_KEY = 'kapook-om-v1'; // อย่าเปลี่ยน — เป็นที่เก็บข้อมูล
-const APP_VERSION = '22';
+const APP_VERSION = '24';
 // ชุดข้อมูลทั้งหมด (ต้องตรงกับ NAMES ใน cloud.js)
 const COLLECTIONS = ['goals', 'entries', 'txns', 'categories', 'recurring', 'plans'];
 // 15 อันแรกแสดงตลอด ที่เหลือกด "แสดงเพิ่มเติม"
@@ -106,6 +106,33 @@ const today = () => {
 };
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// ---------- หน้าต่างยืนยัน/แจ้งเตือน (แทน confirm/alert) ----------
+// askConfirm({ title, text, ok, danger, alert, icon }) → Promise<boolean>
+let cdResolve = null;
+function askConfirm({ title, text = '', ok = 'ยืนยัน', danger = false, alert = false, icon }) {
+  const d = $('#confirmDialog');
+  if (cdResolve) cdResolve(false);
+  $('#cdTitle').textContent = title;
+  $('#cdText').textContent = text;
+  const iconEl = $('#cdIcon');
+  iconEl.className = 'cd-icon' + (danger ? ' danger' : '');
+  iconEl.innerHTML = ico(icon || (danger ? 'trash-2' : alert ? 'circle-alert' : 'circle-help'));
+  $('#cdOk').textContent = ok;
+  $('#cdOk').classList.toggle('danger-fill', danger);
+  $('#cdCancel').hidden = alert;
+  d.querySelector('.cd-actions').classList.toggle('single', alert);
+  return new Promise((resolve) => {
+    cdResolve = (v) => { cdResolve = null; resolve(v); };
+    if (!d.open) d.showModal();
+    setTimeout(() => $(alert ? '#cdOk' : '#cdCancel').focus(), 50);
+  });
+}
+const showAlert = (title, text) => askConfirm({ title, text, ok: 'ตกลง', alert: true });
+window.askConfirm = askConfirm;
+$('#cdOk').addEventListener('click', () => { const r = cdResolve; cdResolve = null; $('#confirmDialog').close(); r?.(true); });
+$('#cdCancel').addEventListener('click', () => $('#confirmDialog').close());
+$('#confirmDialog').addEventListener('close', () => cdResolve?.(false));
 
 // action = { label, fn } → ปุ่มในแถบแจ้งเตือน (เช่น "เลิกทำ") แสดงนานขึ้น
 function toast(msg, action) {
@@ -794,10 +821,10 @@ goalForm.addEventListener('submit', (ev) => {
   render({ keepScroll: !!editingGoalId });
 });
 
-$('#goalDeleteBtn').addEventListener('click', () => {
+$('#goalDeleteBtn').addEventListener('click', async () => {
   const g = goalById(editingGoalId);
   const n = entriesOf(g.id).length;
-  if (!confirm(`ลบ "${g.name}" และรายการทั้งหมด ${n} รายการ?`)) return;
+  if (!(await askConfirm({ title: `ลบ "${g.name}"?`, text: n ? `รายการในเป้านี้ ${n} รายการจะถูกลบด้วย` : '', ok: 'ลบ', danger: true }))) return;
   state.goals = state.goals.filter((x) => x.id !== g.id);
   Money.onGoalDeleted(g.id, entriesOf(g.id).map((e) => e.id));
   state.entries = state.entries.filter((e) => e.goalId !== g.id);
@@ -873,9 +900,9 @@ entryForm.addEventListener('submit', (ev) => {
   toast(`${data.type === 'in' ? T.in : T.out} ${fmt(amount)} แล้ว`);
 });
 
-$('#entryDeleteBtn').addEventListener('click', () => {
+$('#entryDeleteBtn').addEventListener('click', async () => {
   const e = state.entries.find((x) => x.id === editingEntryId);
-  if (!confirm(e.txnId ? 'ลบรายการนี้? รายจ่าย "เงินออม" ที่ผูกไว้ในหน้ารายรับรายจ่ายจะถูกลบด้วย' : 'ลบรายการนี้?')) return;
+  if (!(await askConfirm({ title: 'ลบรายการนี้?', text: e.txnId ? 'รายจ่ายที่ผูกไว้ในหน้ารายรับรายจ่ายจะถูกลบด้วย' : '', ok: 'ลบ', danger: true }))) return;
   Money.onEntryDeleted(e);
   state.entries = state.entries.filter((x) => x.id !== editingEntryId);
   save();
@@ -976,7 +1003,7 @@ $('#importFile').addEventListener('change', async (ev) => {
     const data = JSON.parse(await file.text());
     if (!Array.isArray(data.goals) || !Array.isArray(data.entries)) throw new Error('bad');
     normalize(data);
-    if (!confirm(`นำเข้า ${data.goals.length} เป้าหมาย, ${data.entries.length} รายการออม, ${data.txns.length} รายรับรายจ่าย?\nข้อมูลปัจจุบันจะถูกแทนที่`)) return;
+    if (!(await askConfirm({ title: 'นำเข้าข้อมูล?', text: `${data.goals.length} เป้าหมาย, ${data.entries.length} รายการออม, ${data.txns.length} รายรับรายจ่าย\nข้อมูลปัจจุบันจะถูกแทนที่ทั้งหมด`, ok: 'นำเข้า', icon: 'upload' }))) return;
     state = data;
     Money.ensureCategories();
     save();
@@ -985,13 +1012,13 @@ $('#importFile').addEventListener('change', async (ev) => {
     render();
     toast('Import แล้ว');
   } catch {
-    alert('ไฟล์ไม่ถูกต้อง');
+    showAlert('ไฟล์ไม่ถูกต้อง', 'เลือกไฟล์ .json ที่ได้จากปุ่ม Export ของแอปนี้');
   }
 });
 
-$('#resetBtn').addEventListener('click', () => {
-  if (!confirm('ลบข้อมูลทั้งหมด? (ควร Export สำรองก่อน)')) return;
-  if (!confirm('ยืนยันอีกครั้ง: ลบทั้งหมดจริงหรือไม่?')) return;
+$('#resetBtn').addEventListener('click', async () => {
+  if (!(await askConfirm({ title: 'ลบข้อมูลทั้งหมด?', text: 'ควร Export สำรองก่อน', ok: 'ลบทั้งหมด', danger: true }))) return;
+  if (!(await askConfirm({ title: 'ยืนยันอีกครั้ง', text: 'ลบทั้งหมดจริงหรือไม่? ย้อนกลับไม่ได้', ok: 'ลบเลย', danger: true }))) return;
   state = emptyState();
   save();
   Money.ensureCategories();

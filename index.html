@@ -52,6 +52,9 @@
       <label id="txnGoalWrap" class="goal-link" hidden>เข้าเป้าหมาย
         <select name="goalId"></select>
       </label>
+      <label class="check-line" id="txnFirstWrap" hidden><input type="checkbox" name="first" />
+        <span><b>ปักเป็นรายการแรกของเดือน</b><small>แสดงบนสุดในหัวข้อ "ต้นเดือน" ไม่ว่าจะลงวันไหน เช่น เงินเดือน</small></span>
+      </label>
       <label>วันที่
         <input name="date" type="date" required />
       </label>
@@ -98,6 +101,9 @@
       <input type="hidden" name="categoryId" />
       <label id="recGoalWrap" class="goal-link" hidden>เข้าเป้าหมาย
         <select name="goalId"></select>
+      </label>
+      <label class="check-line" id="recFirstWrap" hidden><input type="checkbox" name="first" />
+        <span><b>ปักเป็นรายการแรกของเดือน</b><small>ยืนยันแต่ละเดือนแล้วจะแสดงบนสุดในหัวข้อ "ต้นเดือน"</small></span>
       </label>
       <button type="button" class="btn cal-wide" id="recCalBtn" hidden><span data-ico="calendar-plus"></span> เพิ่มลง Google Calendar (เตือนทุกเดือน)</button>
       <div class="actions">
@@ -321,6 +327,19 @@
       <input type="file" id="importFile" accept="application/json,.json" hidden />
       <button class="btn block danger" id="resetBtn"><span data-ico="trash-2"></span> ลบข้อมูลทั้งหมด</button>
       <div class="actions"><span class="muted small" id="appVersion"></span><span class="spacer"></span><button class="btn ghost" data-close>ปิด</button></div>
+    </div>
+  </dialog>
+
+  <!-- หน้าต่างยืนยัน/แจ้งเตือน (แทน confirm/alert ของเบราว์เซอร์) -->
+  <dialog id="confirmDialog" class="confirm-dialog">
+    <div class="menu">
+      <div class="cd-icon" id="cdIcon"></div>
+      <h2 id="cdTitle"></h2>
+      <p class="muted" id="cdText"></p>
+      <div class="cd-actions">
+        <button type="button" class="btn ghost" id="cdCancel">ยกเลิก</button>
+        <button type="button" class="btn primary" id="cdOk">ยืนยัน</button>
+      </div>
     </div>
   </dialog>
 
