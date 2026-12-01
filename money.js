@@ -56,11 +56,12 @@ window.Money = (() => {
   const catsOfType = (type) => state.categories.filter((c) => c.type === type);
   const catBadge = (c, cls = 'sm') =>
     `<div class="goal-emoji ${cls}" style="background:${c.color}1f;color:${c.color}">${ico(c.icon)}</div>`;
-  // หมวด "เงินออม" → เป้าออม/ลงทุน · หมวด "ผ่อน/หนี้" → เป้าหนี้
+  // หมวด "เงินออม" → เป้าออม/ลงทุน · หมวด "ผ่อน/หนี้" → เป้าหนี้ · รายจ่ายหมวดอื่น → เชื่อมได้ทุกเป้า (ค่าเริ่มต้นไม่เชื่อม)
   const goalsForCat = (catId) =>
     catId === SAVING_CAT ? state.goals.filter((g) => goalType(g) !== 'debt')
       : catId === DEBT_CAT ? state.goals.filter((g) => goalType(g) === 'debt')
-        : [];
+        : state.goals;
+  const autoPickCat = (catId) => catId === SAVING_CAT || catId === DEBT_CAT;
   const canLink = (t, g) => t.type === 'expense' && !!g && goalsForCat(t.categoryId).includes(g);
   const linkedEntry = (t) => (t.goalEntryId ? state.entries.find((e) => e.id === t.goalEntryId) : null);
   const goalName = (id) => goalById(id)?.name;
@@ -180,6 +181,7 @@ window.Money = (() => {
         <h2>รายการประจำรอยืนยัน <span class="count">${pending.length}</span></h2>
         <button class="link-btn" data-mact="recurring">จัดการ</button>
       </div>
+      <p class="swipe-hint">ปัดซ้ายที่รายการเพื่อข้ามเดือนนี้</p>
       <div class="card entry-list">${pending.map((r) => pendingRow(r, ym)).join('')}</div>` : '';
 
     return `
@@ -248,7 +250,9 @@ window.Money = (() => {
   function pendingRow(r, ym) {
     const c = catOf(r.categoryId);
     return `
-      <div class="entry pending">
+      <div class="swipe-wrap">
+      <div class="swipe-bg" aria-hidden="true">${ico('skip-forward')} ข้ามเดือนนี้</div>
+      <div class="entry pending" data-swipe-id="${r.id}" data-ym="${ym}">
         ${catBadge(c)}
         <div class="meta">
           <div class="note">${esc(r.name)}</div>
@@ -256,8 +260,68 @@ window.Money = (() => {
         </div>
         <button class="icon-btn small" data-mact="pending-edit" data-id="${r.id}" data-ym="${ym}" aria-label="แก้ยอดก่อนยืนยัน">${ico('pencil')}</button>
         <button class="confirm-btn" data-mact="pending-ok" data-id="${r.id}" data-ym="${ym}" aria-label="ยืนยัน">${ico('check')}<span>ยืนยัน</span></button>
+      </div>
       </div>`;
   }
+
+  // ข้ามรายการประจำเดือนนั้น (ใช้ทั้งปุ่ม "ข้าม" ในฟอร์ม และการปัดซ้าย) พร้อมปุ่มเลิกทำ
+  function skipRecurring(id, ym) {
+    const r = state.recurring.find((x) => x.id === id);
+    if (!r) return;
+    (r.skips ||= []).includes(ym) || r.skips.push(ym);
+    save();
+    render({ keepScroll: true });
+    toast(`ข้าม "${r.name}" เดือนนี้แล้ว`, {
+      label: 'เลิกทำ',
+      fn: () => {
+        r.skips = (r.skips || []).filter((m) => m !== ym);
+        save();
+        render({ keepScroll: true });
+      },
+    });
+  }
+
+  /* ---------- ปัดซ้ายที่รายการรอยืนยัน → ข้ามเดือนนี้ ---------- */
+  (() => {
+    let row = null, x0 = 0, y0 = 0, dx = 0, swiping = false, pid = null;
+    const reset = () => { row = null; swiping = false; dx = 0; pid = null; };
+    q('#app').addEventListener('pointerdown', (ev) => {
+      const r = ev.target.closest('.entry.pending[data-swipe-id]');
+      if (!r || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+      row = r; x0 = ev.clientX; y0 = ev.clientY; dx = 0; swiping = false; pid = ev.pointerId;
+      row.classList.remove('snap');
+    });
+    q('#app').addEventListener('pointermove', (ev) => {
+      if (!row || ev.pointerId !== pid) return;
+      const mx = ev.clientX - x0, my = ev.clientY - y0;
+      if (!swiping) {
+        if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) return reset(); // เลื่อนจอขึ้นลง
+        if (mx < -10 && Math.abs(mx) > Math.abs(my)) { swiping = true; row.setPointerCapture?.(pid); }
+        else return;
+      }
+      dx = Math.min(0, mx);
+      row.style.transform = `translateX(${dx}px)`;
+    });
+    const end = (ev) => {
+      if (!row || ev.pointerId !== pid) return;
+      const r = row, wasSwipe = swiping, w = r.offsetWidth, d = dx;
+      reset();
+      if (!wasSwipe) return;
+      // กันคลิกปุ่มที่อยู่ใต้นิ้วหลังปัด
+      const block = (e) => { e.stopPropagation(); e.preventDefault(); };
+      window.addEventListener('click', block, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', block, { capture: true }), 400);
+      r.classList.add('snap');
+      if (ev.type === 'pointerup' && d < -Math.min(120, w * 0.35)) {
+        r.style.transform = `translateX(${-w}px)`;
+        setTimeout(() => skipRecurring(r.dataset.swipeId, r.dataset.ym), 180);
+      } else {
+        r.style.transform = '';
+      }
+    };
+    q('#app').addEventListener('pointerup', end);
+    q('#app').addEventListener('pointercancel', end);
+  })();
 
   /* ---------- คลิกในหน้าเดือน ---------- */
   q('#app').addEventListener('click', (ev) => {
@@ -305,9 +369,10 @@ window.Money = (() => {
     const show = list.length > 0;
     wrap.hidden = !show;
     if (!show) return;
-    wrap.firstChild.textContent = catId === DEBT_CAT ? 'ตัดยอดหนี้' : 'เข้าเป้าหมาย';
-    let cur = preferGoal !== undefined ? preferGoal : select.value;
-    if (!list.some((g) => g.id === cur)) cur = preferGoal === '' ? '' : list[0].id;
+    wrap.firstChild.textContent = catId === DEBT_CAT ? 'ตัดยอดหนี้' : autoPickCat(catId) ? 'เข้าเป้าหมาย' : 'เชื่อมเป้าหมาย (ไม่บังคับ)';
+    // หมวดทั่วไป: เริ่มที่ "ไม่เชื่อมเป้า" ทุกครั้งที่เปลี่ยนหมวด (กันรายจ่ายทั่วไปเข้าเป้าโดยไม่ตั้งใจ)
+    let cur = preferGoal !== undefined ? preferGoal : autoPickCat(catId) ? select.value : '';
+    if (!list.some((g) => g.id === cur)) cur = preferGoal === '' || !autoPickCat(catId) ? '' : list[0].id;
     select.innerHTML = goalOptions(cur, list);
   }
 
@@ -388,12 +453,8 @@ window.Money = (() => {
   });
 
   q('#txnSkipBtn').addEventListener('click', () => {
-    const r = state.recurring.find((x) => x.id === txnCtx.recurringId);
-    (r.skips ||= []).push(txnCtx.period);
-    save();
     txnDialog.close();
-    render({ keepScroll: true });
-    toast(`ข้าม "${r.name}" เดือนนี้แล้ว`);
+    skipRecurring(txnCtx.recurringId, txnCtx.period);
   });
 
   function deleteTxn(id) {

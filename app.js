@@ -2,15 +2,27 @@
 
 /* ================= ข้อมูล ================= */
 const STORAGE_KEY = 'kapook-om-v1'; // อย่าเปลี่ยน — เป็นที่เก็บข้อมูล
-const APP_VERSION = '20';
+const APP_VERSION = '22';
 // ชุดข้อมูลทั้งหมด (ต้องตรงกับ NAMES ใน cloud.js)
 const COLLECTIONS = ['goals', 'entries', 'txns', 'categories', 'recurring', 'plans'];
+// 15 อันแรกแสดงตลอด ที่เหลือกด "แสดงเพิ่มเติม"
 const GOAL_ICONS = [
   'house', 'shield-check', 'car', 'plane', 'graduation-cap',
   'gem', 'baby', 'heart-pulse', 'smartphone', 'gift',
   'briefcase', 'piggy-bank', 'target', 'wallet', 'coins',
-  'trending-up', 'credit-card', 'landmark',
+  'trending-up', 'credit-card', 'landmark', 'banknote', 'hand-coins',
+  'wallet-cards', 'receipt', 'bike', 'train-front', 'ship',
+  'laptop', 'tv', 'camera', 'watch', 'sofa',
+  'bed', 'armchair', 'store', 'building-2', 'key-round',
+  'hammer', 'wrench', 'paintbrush', 'hospital', 'stethoscope',
+  'pill', 'glasses', 'umbrella', 'mountain', 'tent',
+  'trees', 'sprout', 'flower-2', 'dog', 'cat',
+  'paw-print', 'music', 'guitar', 'gamepad-2', 'book-open',
+  'dumbbell', 'shirt', 'utensils', 'coffee', 'cake',
+  'party-popper', 'calendar-heart', 'heart', 'users', 'star',
+  'crown', 'trophy', 'rocket', 'sparkles',
 ];
+const GOAL_ICONS_VISIBLE = 15;
 // แปลงข้อมูลเวอร์ชันแรกที่ใช้อีโมจิ
 const EMOJI_TO_ICON = {
   '🏠': 'house', '🛡️': 'shield-check', '🚗': 'car', '✈️': 'plane', '🎓': 'graduation-cap', '💍': 'gem',
@@ -95,12 +107,21 @@ const today = () => {
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-function toast(msg) {
+// action = { label, fn } → ปุ่มในแถบแจ้งเตือน (เช่น "เลิกทำ") แสดงนานขึ้น
+function toast(msg, action) {
   const t = $('#toast');
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-btn';
+    b.textContent = action.label;
+    b.onclick = () => { t.hidden = true; action.fn(); };
+    t.append(b);
+  }
   t.hidden = false;
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => (t.hidden = true), 2200);
+  toast._t = setTimeout(() => (t.hidden = true), action ? 5000 : 2200);
 }
 
 const signed = (e) => (e.type === 'in' ? e.amount : -e.amount);
@@ -190,10 +211,13 @@ const scheduleTotal = (steps) => steps.reduce((s, x) => s + numOr0(x.amount) * M
 const scheduleMonths = (steps) => steps.reduce((s, x) => s + Math.round(numOr0(x.months)), 0);
 
 // เดินตามตารางจากเดือน idx จนจ่ายครบ remaining → จำนวนเดือน + ยอดที่ตารางไม่พอ
-function walkSchedule(steps, idx, remaining) {
+// extend = ถ้าตารางหมดแล้วยังเหลือหนี้ ให้คิดต่อด้วยค่างวดช่วงสุดท้าย (เช่น เคยค้างจ่ายบางเดือน)
+function walkSchedule(steps, idx, remaining, extend = false) {
+  const lastAmt = steps.length ? numOr0(steps[steps.length - 1].amount) : 0;
   let left = 0, rem = remaining;
   while (rem > 0.005 && left < 1200) {
-    const a = stepAmountAt(steps, idx + left).amount;
+    let a = stepAmountAt(steps, idx + left).amount;
+    if (!(a > 0) && extend) a = lastAmt;
     if (!(a > 0)) break;
     rem -= a;
     left++;
@@ -213,14 +237,21 @@ function debtStepInfo(g) {
   const paidNow = list.some((e) => e.type === 'in' && e.date.startsWith(ym));
   const nextIdx = curIdx + (paidNow ? 1 : 0);
   const next = stepAmountAt(steps, nextIdx);
-  const w = remaining > 0.005 ? walkSchedule(steps, nextIdx, remaining) : { left: 0, short: 0 };
+  const w = remaining > 0.005 ? walkSchedule(steps, nextIdx, remaining, true) : { left: 0, short: 0 };
+  // ตารางรวมน้อยกว่ายอดหนี้ (ไม่ขึ้นกับว่าจ่ายครบหรือไม่)
+  const short = isOpenEnded(steps) ? 0 : Math.max(0, total - scheduleTotal(steps));
+  // ค้างจ่าย: ยอดที่ตารางกำหนดให้จ่ายก่อนเดือนนี้ − ที่จ่ายจริง
+  let due = 0;
+  for (let i = 0; i < curIdx; i++) due += stepAmountAt(steps, i).amount;
+  const arrears = remaining > 0.005 ? Math.max(0, Math.min(remaining, due - paid)) : 0;
   return {
     mode: 'steps', steps, asOf, total, paid, remaining, per: 1,
     inst: next.amount || (steps.length ? numOr0(steps[steps.length - 1].amount) : 0),
     step: next.step, stepCount: steps.length,
     paidCount: list.filter((e) => e.type === 'in').length,
     left: remaining > 0.005 ? Math.max(1, w.left) : 0,
-    short: w.short,
+    short: short > 0.5 ? short : 0,
+    arrears: arrears > 0.5 ? arrears : 0,
     lastOffset: w.left ? (paidNow ? 1 : 0) + w.left - 1 : 0,
     pct: total > 0 ? Math.min(1, paid / total) : 0,
   };
@@ -267,6 +298,7 @@ function goalCard(g) {
     sub = isAccrue(g) ? (d.left ? `ส่งแล้ว ${d.paidCount}/${d.count} งวด · เหลือ ${d.left} งวด` : `ส่งครบ ${d.count} งวดแล้ว 🎉`)
       : !d.left ? 'จ่ายครบแล้ว 🎉'
       : d.mode === 'steps' && d.short ? `ตารางผ่อนไม่พอ · ขาดอีก ${fmt(d.short)}`
+      : d.mode === 'steps' && d.arrears ? `ค้างจ่าย ${fmt(d.arrears)} · งวดถัดไป ${fmt(d.inst)}`
       : d.mode === 'steps' ? `เหลือ ${durationText(d.left)} · งวดถัดไป ${fmt(d.inst)}`
       : `เหลือ ${d.left} งวด · งวดละ ${fmt(d.inst)}`;
     ratio = d.total ? d.pct : null;
@@ -287,6 +319,7 @@ function goalCard(g) {
     sub = parts.join(' · ');
     if (g.target) ratio = bal / g.target;
   }
+  if (g.excludeTotal && t !== 'debt') amountLabel = 'ไม่นับรวม';
   return `
     <button class="card goal-card" data-goal="${g.id}">
       <div class="goal-head">
@@ -313,10 +346,13 @@ function renderHome() {
   const byType = { saving: [], invest: [], debt: [], accrue: [] };
   for (const g of state.goals) byType[isAccrue(g) ? 'accrue' : goalType(g)].push(g);
 
-  const savingTotal = [...byType.saving, ...byType.invest].reduce((s, g) => s + goalValue(g), 0);
+  // เป้าที่ติ๊ก "ไม่นับรวมในยอดออมทั้งหมด" (ออมชั่วคราว) ไม่บวกในการ์ดสรุป
+  const counted = (g) => !g.excludeTotal;
+  const savingTotal = [...byType.saving, ...byType.invest].filter(counted).reduce((s, g) => s + goalValue(g), 0);
+  const excludedCount = [...byType.saving, ...byType.invest].filter((g) => !counted(g)).length;
   const debtLeft = byType.debt.reduce((s, g) => s + debtInfo(g).remaining, 0);
   const ym = today().slice(0, 7);
-  const savingIds = new Set(byType.saving.map((g) => g.id));
+  const savingIds = new Set(byType.saving.filter(counted).map((g) => g.id));
   const thisMonth = state.entries.filter((e) => savingIds.has(e.goalId) && e.date.startsWith(ym)).reduce((s, e) => s + signed(e), 0);
   const invest = byType.invest.map(investInfo).filter((x) => x.known);
   const investPl = invest.reduce((s, x) => s + x.pl, 0);
@@ -356,7 +392,7 @@ function renderHome() {
     <section class="summary">
       <div class="label">เงินออมทั้งหมด${byType.invest.length ? ' (รวมมูลค่าลงทุน)' : ''}</div>
       <div class="big">${fmt(savingTotal)}</div>
-      <div class="sub">เดือนนี้ ${thisMonth >= 0 ? '+' : '−'}${fmt(Math.abs(thisMonth))} · ${state.goals.length} เป้าหมาย</div>
+      <div class="sub">เดือนนี้ ${thisMonth >= 0 ? '+' : '−'}${fmt(Math.abs(thisMonth))} · ${state.goals.length} เป้าหมาย${excludedCount ? ` · ไม่นับรวม ${excludedCount}` : ''}</div>
     </section>
     ${sections}
     ${recent.length ? `
@@ -415,7 +451,8 @@ function renderGoal(g) {
           <div class="stat"><div class="k">ยกยอดมาเมื่อ</div><div class="v">${fmtDate(d.asOf)}</div></div>
           <div class="stat"><div class="k">งวดสุดท้ายประมาณ</div><div class="v">${d.left ? monthLabel(d.lastOffset) : 'ครบแล้ว 🎉'}</div></div>
         </div>
-        ${d.short ? `<div class="debt-warn">ตารางผ่อนที่ใส่ไว้ยังไม่พอ ขาดอีก ${fmt(d.short)} — กดแก้ไขเป้าหมายเพื่อเพิ่มช่วง</div>` : ''}
+        ${d.short ? `<div class="debt-warn">ตารางผ่อนรวมน้อยกว่ายอดหนี้ ขาดอีก ${fmt(d.short)} — กดแก้ไขเป้าหมายเพื่อเพิ่มช่วง</div>` : ''}
+        ${d.arrears ? `<div class="debt-warn">ค้างจ่ายตามตาราง ${fmt(d.arrears)} (ถ้าจ่ายไปแล้วแต่ยังไม่ได้บันทึก กด + เพื่อบันทึก)</div>` : ''}
         ${d.left ? `<button class="btn primary pay-btn" data-action="pay-debt" data-id="${g.id}">${ico('check')} จ่ายงวด ${monthLabel(d.lastOffset - d.left + 1)} · ${fmt(Math.min(d.inst, d.remaining))}</button>` : ''}
       </section>`;
   } else if (isAccrue(g)) {
@@ -522,13 +559,15 @@ const goalDialog = $('#goalDialog');
 const goalForm = $('#goalForm');
 let editingGoalId = null;
 
-function pickerRow(container, items, input, isColor) {
+function pickerRow(container, items, input, isColor, visible = Infinity) {
   container.innerHTML = items
-    .map((v) => `<button type="button" data-v="${v}" ${isColor ? `style="background:${v}"` : ''}>${isColor ? '' : ico(v)}</button>`)
+    .map((v, i) => `<button type="button" data-v="${v}" ${i >= visible ? 'class="more"' : ''} ${isColor ? `style="background:${v}"` : ''}>${isColor ? '' : ico(v)}</button>`)
     .join('');
   const select = (v) => {
     input.value = v;
     container.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.v === v));
+    // ไอคอนที่เลือกอยู่ในส่วนที่ซ่อน → เปิดให้เห็น
+    if (container.querySelector('button.more.sel')) setIconsExpanded(true);
   };
   container.onclick = (ev) => {
     const b = ev.target.closest('button');
@@ -536,7 +575,13 @@ function pickerRow(container, items, input, isColor) {
   };
   return select;
 }
-const selectIcon = pickerRow($('#emojiRow'), GOAL_ICONS, goalForm.icon, false);
+function setIconsExpanded(on) {
+  $('#emojiRow').classList.toggle('expanded', on);
+  $('#iconMoreBtn').innerHTML = on ? 'ย่อ' : `${ico('plus')} แสดงเพิ่มเติม (${GOAL_ICONS.length - GOAL_ICONS_VISIBLE})`;
+}
+$('#iconMoreBtn').addEventListener('click', () => setIconsExpanded(!$('#emojiRow').classList.contains('expanded')));
+setIconsExpanded(false);
+const selectIcon = pickerRow($('#emojiRow'), GOAL_ICONS, goalForm.icon, false, GOAL_ICONS_VISIBLE);
 const selectColor = pickerRow($('#colorRow'), COLORS, goalForm.color, true);
 
 const TYPE_ICON_DEFAULT = { saving: 'piggy-bank', invest: 'trending-up', debt: 'credit-card' };
@@ -546,7 +591,10 @@ $('#emojiRow').addEventListener('click', () => (iconTouched = true));
 function showGoalFields(type) {
   goalForm.querySelectorAll('[data-for]').forEach((el) => (el.hidden = !el.dataset.for.split(' ').includes(type)));
   goalForm.name.placeholder = { saving: 'เช่น สร้างบ้าน, เที่ยวญี่ปุ่น', invest: 'เช่น หุ้น SET, กองทุน RMF', debt: 'เช่น ผ่อนรถ, ประกันชีวิต' }[type];
-  if (!editingGoalId && !iconTouched) selectIcon(TYPE_ICON_DEFAULT[type]);
+  if (!editingGoalId && !iconTouched) {
+    setIconsExpanded(false); // ไอคอนเริ่มต้นของประเภทหนี้อยู่ในส่วนที่ซ่อน จะเปิดให้เอง
+    selectIcon(TYPE_ICON_DEFAULT[type]);
+  }
   updateDebtPreview();
 }
 
@@ -663,6 +711,7 @@ function openGoalForm(id) {
   goalForm.name.value = g?.name || '';
   goalForm.target.value = g?.target || '';
   goalForm.monthly.value = g?.monthly || '';
+  goalForm.excludeTotal.checked = !!g?.excludeTotal;
   goalForm.installment.value = g?.installment || '';
   goalForm.installments.value = g?.installments || '';
   goalForm.period.value = g?.period || 'month';
@@ -675,6 +724,7 @@ function openGoalForm(id) {
   formSteps = (g?.debtSteps || []).map((s) => ({ amount: s.amount || '', months: s.months || '' }));
   showDebtMode(goalForm.debtMode.value);
   goalForm.note.value = g?.note || '';
+  setIconsExpanded(false);
   selectIcon(g ? goalIcon(g) : TYPE_ICON_DEFAULT[t]);
   selectColor(g?.color || COLORS[state.goals.length % COLORS.length]);
   showGoalFields(t);
@@ -693,6 +743,7 @@ goalForm.addEventListener('submit', (ev) => {
     note: goalForm.note.value.trim(),
     target: type === 'debt' ? 0 : numOr0(goalForm.target.value),
     monthly: type === 'debt' ? 0 : numOr0(goalForm.monthly.value),
+    excludeTotal: type !== 'debt' && goalForm.excludeTotal.checked,
   };
   if (type === 'debt' && goalForm.debtMode.value === 'steps') {
     const steps = formSteps

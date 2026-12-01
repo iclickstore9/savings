@@ -197,6 +197,8 @@ input[name="amount"] { font-size: 1.5rem; font-weight: 600; padding: 10px 14px; 
   background: var(--bg); color: var(--muted); cursor: pointer; display: grid; place-items: center;
 }
 .emoji-row button .ico { width: 24px; height: 24px; }
+.emoji-row:not(.expanded) button.more { display: none; }
+.icon-more { align-self: flex-start; margin-top: 2px; }
 .emoji-row button.sel { border-color: var(--primary); color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); }
 .color-row button { width: 36px; height: 36px; border-radius: 50%; border: 3px solid var(--card); outline: 2px solid transparent; cursor: pointer; }
 .color-row button.sel { outline-color: var(--text); }
@@ -221,7 +223,24 @@ input[name="amount"] { font-size: 1.5rem; font-weight: 600; padding: 10px 14px; 
   position: fixed; left: 50%; bottom: calc(160px + env(safe-area-inset-bottom)); transform: translateX(-50%);
   background: #17201e; color: #fff; padding: 10px 18px; border-radius: 99px; font-size: .9rem;
   box-shadow: 0 6px 20px rgba(0, 0, 0, .25); z-index: 20; white-space: nowrap;
+  display: flex; align-items: center; gap: 12px;
 }
+.toast[hidden] { display: none; }
+.toast-btn { border: 0; background: none; color: #5eead4; font: inherit; font-weight: 600; padding: 2px 0; cursor: pointer; }
+
+/* ปัดซ้ายที่รายการประจำ = ข้ามเดือนนี้ */
+.swipe-wrap { position: relative; overflow: hidden; }
+.swipe-bg {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px;
+  padding-right: 20px; background: var(--danger); color: #fff; font-size: .9rem; font-weight: 600;
+}
+.swipe-bg .ico { width: 18px; height: 18px; }
+.swipe-wrap .entry.pending { position: relative; background: var(--card); touch-action: pan-y; border-bottom: 0; padding-left: 16px; padding-right: 14px; }
+.entry-list .swipe-wrap { margin: 0 -14px; }
+.swipe-wrap + .swipe-wrap { border-top: 1px solid var(--line); }
+.entry-list.card:has(.swipe-wrap) { overflow: hidden; }
+.swipe-wrap .entry.pending.snap { transition: transform .2s ease; }
+.swipe-hint { color: var(--muted); font-size: .78rem; margin: -2px 4px 6px; }
 
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
