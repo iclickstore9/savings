@@ -9,7 +9,7 @@ import { firebaseConfig } from './firebase-config.js';
 const SDK = 'https://www.gstatic.com/firebasejs/13.4.0/';
 const SYNC_KEY = 'kapook-om-sync'; // จำว่าเครื่องนี้ผูกกับบัญชีไหนแล้ว
 const CHOICE_KEY = 'kapook-om-login-choice'; // merge | cloud (เก็บไว้เผื่อล็อกอินแบบ redirect ที่โหลดหน้าใหม่)
-const NAMES = ['goals', 'entries', 'txns', 'categories', 'recurring', 'plans']; // ต้องตรงกับ COLLECTIONS ใน app.js
+const NAMES = ['goals', 'entries', 'txns', 'categories', 'recurring', 'plans', 'daily']; // ต้องตรงกับ COLLECTIONS ใน app.js
 
 const bridge = window.appBridge;
 const $ = (s) => document.querySelector(s);

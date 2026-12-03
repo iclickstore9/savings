@@ -2,9 +2,9 @@
 
 /* ================= ข้อมูล ================= */
 const STORAGE_KEY = 'kapook-om-v1'; // อย่าเปลี่ยน — เป็นที่เก็บข้อมูล
-const APP_VERSION = '24';
+const APP_VERSION = '25';
 // ชุดข้อมูลทั้งหมด (ต้องตรงกับ NAMES ใน cloud.js)
-const COLLECTIONS = ['goals', 'entries', 'txns', 'categories', 'recurring', 'plans'];
+const COLLECTIONS = ['goals', 'entries', 'txns', 'categories', 'recurring', 'plans', 'daily'];
 // 15 อันแรกแสดงตลอด ที่เหลือกด "แสดงเพิ่มเติม"
 const GOAL_ICONS = [
   'house', 'shield-check', 'car', 'plane', 'graduation-cap',
@@ -37,7 +37,7 @@ const goalBadge = (g, cls = '') =>
   `<div class="goal-emoji ${cls}" style="background:${g.color}1f;color:${g.color}">${ico(goalIcon(g))}</div>`;
 
 function emptyState() {
-  return { version: 1, goals: [], entries: [], txns: [], categories: [], recurring: [], plans: [] };
+  return { version: 1, goals: [], entries: [], txns: [], categories: [], recurring: [], plans: [], daily: [] };
 }
 
 // เติมชุดข้อมูลที่ยังไม่มี (ข้อมูลเวอร์ชันเก่า / ไฟล์ Import เก่า)

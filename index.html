@@ -78,6 +78,34 @@
   </dialog>
 
   <!-- รายการประจำ: ฟอร์ม -->
+  <!-- รายจ่ายรายวัน -->
+  <dialog id="dailyFormDialog">
+    <form id="dailyForm" method="dialog">
+      <h2 id="dailyFormTitle">รายจ่ายรายวัน</h2>
+      <label>ชื่อ
+        <input name="name" required maxlength="40" placeholder="เช่น ค่าอาหาร, ค่าเดินทาง" />
+      </label>
+      <div class="field-label">หมวดหมู่</div>
+      <div class="cat-grid" id="dailyCats"></div>
+      <input type="hidden" name="categoryId" />
+      <div class="field-label">ยอดต่อวัน</div>
+      <div class="segmented">
+        <label><input type="radio" name="dmode" value="avg" checked /><span>เฉลี่ยจากยอดคงเหลือ</span></label>
+        <label><input type="radio" name="dmode" value="fixed" /><span>ยอดคงที่</span></label>
+      </div>
+      <label id="dailyAmountWrap" hidden>บาทต่อวัน
+        <input name="amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="เช่น 150" />
+      </label>
+      <p class="muted small" id="dailyPreview"></p>
+      <div class="actions">
+        <button type="button" class="btn danger" id="dailyDeleteBtn" hidden>ลบ</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-close>ยกเลิก</button>
+        <button type="submit" class="btn primary">บันทึก</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="recFormDialog">
     <form id="recForm" method="dialog">
       <h2 id="recFormTitle">รายการประจำใหม่</h2>

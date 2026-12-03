@@ -5,6 +5,8 @@
  *                recurringId?, period?, goalEntryId?, createdAt, updatedAt }
  *   categories { id, type, name, icon, color, createdAt }
  *   recurring  { id, type, name, amount, categoryId, day, startMonth, skips[], createdAt }
+ *   daily      { id, name, categoryId, mode:'avg'|'fixed', amount, skips[YYYY-MM-DD], createdAt }
+ *              รายจ่ายรายวัน — ขึ้นเฉพาะเมื่อเปิดในตั้งค่า (plans doc id 'settings', dailyOn)
  * โหลดก่อน app.js — ใช้ state/ico/fmt/save/render ของ app.js ตอนถูกเรียกเท่านั้น
  */
 window.Money = (() => {
@@ -187,6 +189,14 @@ window.Money = (() => {
       })
       .join('');
 
+    const dailyList = ym === curMonth() ? pendingDaily() : [];
+    const dailyHtml = dailyList.length ? `
+      <div class="section-title">
+        <h2>รายจ่ายวันนี้ <span class="count">${dailyList.length}</span></h2>
+        <button class="link-btn" data-mact="recurring">ตั้งค่า</button>
+      </div>
+      <p class="swipe-hint">ยืนยัน หรือแก้ยอดก่อนลง · ปัดซ้ายถ้าวันนี้ไม่มี</p>
+      <div class="card entry-list">${dailyList.map(dailyRow).join('')}</div>` : '';
     const pendingHtml = pending.length ? `
       <div class="section-title">
         <h2>รายการประจำรอยืนยัน <span class="count">${pending.length}</span></h2>
@@ -229,6 +239,7 @@ window.Money = (() => {
         <button class="ql" data-mact="categories">${ico('tags')}<span>หมวดหมู่</span><b>${state.categories.length}</b></button>
       </div>
 
+      ${dailyHtml}
       ${pendingHtml}
 
       ${rows.length ? `
@@ -246,6 +257,7 @@ window.Money = (() => {
     const tags = [c.name];
     if (showDate) tags.unshift(fmtDay(t.date));
     if (t.recurringId) tags.push('ประจำ');
+    if (t.dailyId) tags.push('รายวัน');
     const le = linkedEntry(t);
     if (le && goalName(le.goalId)) tags.push('→ ' + goalName(le.goalId));
     return `
@@ -326,7 +338,7 @@ window.Money = (() => {
       r.classList.add('snap');
       if (ev.type === 'pointerup' && d < -Math.min(120, w * 0.35)) {
         r.style.transform = `translateX(${-w}px)`;
-        setTimeout(() => skipRecurring(r.dataset.swipeId, r.dataset.ym), 180);
+        setTimeout(() => (r.dataset.kind === 'daily' ? skipDaily(r.dataset.swipeId) : skipRecurring(r.dataset.swipeId, r.dataset.ym)), 180);
       } else {
         r.style.transform = '';
       }
@@ -334,6 +346,184 @@ window.Money = (() => {
     q('#app').addEventListener('pointerup', end);
     q('#app').addEventListener('pointercancel', end);
   })();
+
+  /* ================= รายจ่ายรายวัน ================= */
+  const SETTINGS_ID = 'settings';
+  const settingsDoc = () => state.plans.find((p) => p.id === SETTINGS_ID);
+  const dailyOn = () => !!settingsDoc()?.dailyOn;
+  function setDailyOn(on) {
+    let s = settingsDoc();
+    if (!s) { s = { id: SETTINGS_ID, createdAt: Date.now() }; state.plans.push(s); }
+    s.dailyOn = on;
+  }
+
+  // ยอดคงเหลือเดือนนี้ ณ ต้นวัน (ไม่นับรายการที่ลงวันนี้ ยกเว้นรายการประจำ) หักรายการประจำที่ยังไม่ยืนยัน → หารวันที่เหลือ (รวมวันนี้)
+  function dailyBase() {
+    const day = today(), ym = day.slice(0, 7);
+    const list = txnsOf(ym).filter((t) => t.date !== day || t.recurringId);
+    let avail = sumType(list, 'income') - sumType(list, 'expense');
+    for (const r of pendingOf(ym)) avail += r.type === 'income' ? r.amount : -r.amount;
+    const daysLeft = lastDay(ym) - parseInt(day.slice(8), 10) + 1;
+    return { avail, daysLeft };
+  }
+  // ยอดเฉลี่ยต่อวัน = คงเหลือ ÷ วันที่เหลือ − รายจ่ายรายวันแบบยอดคงที่ แล้วแบ่งให้รายการแบบเฉลี่ยเท่าๆ กัน
+  // items = รายการรายวันที่ใช้คิด (ฟอร์มส่งรายการที่กำลังแก้มาแทนของเดิมได้)
+  function avgPerDay(items = state.daily) {
+    const { avail, daysLeft } = dailyBase();
+    const fixedSum = items.filter((x) => x.mode === 'fixed').reduce((s, x) => s + (round2(x.amount) || 0), 0);
+    const n = items.filter((x) => x.mode !== 'fixed').length || 1;
+    return { avail, daysLeft, fixedSum, n, per: Math.max(0, Math.floor((avail / daysLeft - fixedSum) / n)) };
+  }
+  function dailyAmount(d) {
+    if (d.mode === 'fixed') return round2(d.amount) || 0;
+    return avgPerDay().per;
+  }
+  function avgText(a) {
+    return `คงเหลือ ${fmt(Math.round(a.avail))} ÷ ${a.daysLeft} วัน${a.fixedSum ? ` − รายวันคงที่ ${fmt(a.fixedSum)}` : ''}${a.n > 1 ? ` ÷ ${a.n} รายการ` : ''}`;
+  }
+  function dailyNote(d) {
+    if (d.mode === 'fixed') return 'ยอดคงที่ทุกวัน';
+    const a = avgPerDay();
+    if (a.avail <= 0) return 'ยอดคงเหลือเดือนนี้หมดแล้ว';
+    return `เฉลี่ยจาก${avgText(a)}`;
+  }
+  function pendingDaily() {
+    if (!dailyOn()) return [];
+    const day = today();
+    return state.daily
+      .filter((d) => !(d.skips || []).includes(day))
+      .filter((d) => !state.txns.some((t) => t.dailyId === d.id && t.date === day))
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }
+  function dailyRow(d) {
+    const c = catOf(d.categoryId);
+    const amt = dailyAmount(d);
+    return `
+      <div class="swipe-wrap">
+      <div class="swipe-bg" aria-hidden="true">${ico('skip-forward')} วันนี้ไม่มี</div>
+      <div class="entry pending" data-swipe-id="${d.id}" data-kind="daily">
+        ${catBadge(c)}
+        <div class="meta">
+          <div class="note">${esc(d.name)}</div>
+          <div class="date">${esc(dailyNote(d))} · <span class="amt out">−${fmt(amt)}</span></div>
+        </div>
+        <button class="icon-btn small" data-mact="daily-edit" data-id="${d.id}" aria-label="แก้ยอดก่อนยืนยัน">${ico('pencil')}</button>
+        <button class="confirm-btn" data-mact="${amt > 0 ? 'daily-ok' : 'daily-edit'}" data-id="${d.id}" aria-label="ยืนยัน">${ico('check')}<span>ยืนยัน</span></button>
+      </div>
+      </div>`;
+  }
+  function confirmDaily(id) {
+    const d = state.daily.find((x) => x.id === id);
+    const amount = dailyAmount(d);
+    if (!(amount > 0)) return openTxnForm({ dailyId: id });
+    const t = { id: uid(), createdAt: Date.now(), type: 'expense', amount, categoryId: d.categoryId, date: today(), note: d.name, dailyId: d.id };
+    state.txns.push(t);
+    save();
+    render({ keepScroll: true });
+    toast(`บันทึก "${d.name}" ${fmt(amount)} แล้ว`, {
+      label: 'เลิกทำ',
+      fn: () => { deleteTxn(t.id); save(); render({ keepScroll: true }); },
+    });
+  }
+  function skipDaily(id) {
+    const d = state.daily.find((x) => x.id === id);
+    if (!d) return;
+    const day = today();
+    // เก็บวันที่ข้ามไว้แค่ 45 วันล่าสุด กันข้อมูลโตเรื่อยๆ
+    const cutoff = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
+    d.skips = (d.skips || []).filter((x) => x >= cutoff);
+    if (!d.skips.includes(day)) d.skips.push(day);
+    save();
+    render({ keepScroll: true });
+    toast(`"${d.name}" วันนี้ไม่มี`, {
+      label: 'เลิกทำ',
+      fn: () => { d.skips = d.skips.filter((x) => x !== day); save(); render({ keepScroll: true }); },
+    });
+  }
+
+  // ส่วนตั้งค่าในหน้าต่าง "รายการประจำ"
+  function dailySettingsHtml() {
+    const on = dailyOn();
+    const rows = state.daily
+      .map((d) => {
+        const c = catOf(d.categoryId);
+        return `
+        <div class="entry" data-daily="${d.id}">
+          ${catBadge(c)}
+          <div class="meta"><div class="note">${esc(d.name)}</div><div class="date">${d.mode === 'fixed' ? 'ยอดคงที่' : 'เฉลี่ยจากยอดคงเหลือ'} · ${esc(c.name)}</div></div>
+          <div class="amt out">${d.mode === 'fixed' ? fmt(d.amount) : '≈' + fmt(dailyAmount(d))}</div>
+        </div>`;
+      })
+      .join('') || `<div class="muted small pad">ยังไม่มี</div>`;
+    return `
+      <div class="sub-head"><span>รายจ่ายรายวัน</span></div>
+      <label class="check-line"><input type="checkbox" data-daily-toggle ${on ? 'checked' : ''} />
+        <span><b>เปิดเตือนรายจ่ายรายวัน</b><small>ขึ้นในหน้ารายรับรายจ่ายทุกวัน ให้กดยืนยัน แก้ยอดก่อนลง หรือปัดซ้ายถ้าวันนี้ไม่มี</small></span>
+      </label>
+      ${on ? `
+      <div class="card entry-list">${rows}</div>
+      <button type="button" class="btn block" data-daily-add>${ico('plus')} เพิ่มรายจ่ายรายวัน</button>` : ''}`;
+  }
+  q('#recBody').addEventListener('change', (ev) => {
+    if (!ev.target.matches('[data-daily-toggle]')) return;
+    setDailyOn(ev.target.checked);
+    save();
+    renderRecList();
+    render({ keepScroll: true });
+    if (ev.target.checked && !state.daily.length) openDailyForm();
+  });
+
+  // ---------- ฟอร์มรายจ่ายรายวัน ----------
+  const dailyFormDialog = q('#dailyFormDialog');
+  const dailyForm = q('#dailyForm');
+  let editingDailyId = null;
+  function dailyFormPreview() {
+    const fixed = dailyForm.dmode.value === 'fixed';
+    q('#dailyAmountWrap').hidden = !fixed;
+    dailyForm.amount.required = fixed;
+    if (fixed) { q('#dailyPreview').textContent = 'ขึ้นยอดนี้ทุกวัน แก้ก่อนยืนยันได้'; return; }
+    const a = avgPerDay([...state.daily.filter((x) => x.id !== editingDailyId), { mode: 'avg' }]);
+    q('#dailyPreview').textContent = a.avail > 0
+      ? `วันนี้ประมาณ ${fmt(a.per)} (${avgText(a)} — คงเหลือคิดหลังหักรายการประจำที่ยังไม่ยืนยันแล้ว) ยอดจะปรับเองทุกวัน`
+      : 'ตอนนี้ยอดคงเหลือเดือนนี้หมดแล้ว จะขึ้น ฿0 ให้แก้ยอดเองก่อนยืนยัน';
+  }
+  function openDailyForm(id) {
+    editingDailyId = id || null;
+    const d = id ? state.daily.find((x) => x.id === id) : null;
+    q('#dailyFormTitle').textContent = d ? 'แก้ไขรายจ่ายรายวัน' : 'รายจ่ายรายวันใหม่';
+    dailyForm.name.value = d?.name ?? (state.daily.length ? '' : 'ค่าอาหาร');
+    dailyForm.dmode.value = d?.mode === 'fixed' ? 'fixed' : 'avg';
+    dailyForm.amount.value = d?.amount || '';
+    renderCatGrid(q('#dailyCats'), dailyForm.categoryId, 'expense', d?.categoryId || 'c-food');
+    dailyFormPreview();
+    q('#dailyDeleteBtn').hidden = !d;
+    dailyFormDialog.showModal();
+  }
+  dailyForm.addEventListener('change', (ev) => { if (ev.target.name === 'dmode') dailyFormPreview(); });
+  dailyForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const name = dailyForm.name.value.trim();
+    const mode = dailyForm.dmode.value === 'fixed' ? 'fixed' : 'avg';
+    const amount = round2(dailyForm.amount.value) || 0;
+    if (!name || !dailyForm.categoryId.value || (mode === 'fixed' && !(amount > 0))) return;
+    const data = { name, categoryId: dailyForm.categoryId.value, mode, amount: mode === 'fixed' ? amount : 0 };
+    if (editingDailyId) Object.assign(state.daily.find((x) => x.id === editingDailyId), data);
+    else state.daily.push({ id: uid(), createdAt: Date.now(), skips: [], ...data });
+    save();
+    dailyFormDialog.close();
+    if (recDialog.open) renderRecList();
+    render({ keepScroll: true });
+    toast('บันทึกรายจ่ายรายวันแล้ว');
+  });
+  q('#dailyDeleteBtn').addEventListener('click', async () => {
+    const d = state.daily.find((x) => x.id === editingDailyId);
+    if (!(await askConfirm({ title: `ลบ "${d.name}"?`, text: 'รายการที่บันทึกไปแล้วยังอยู่', ok: 'ลบ', danger: true }))) return;
+    state.daily = state.daily.filter((x) => x.id !== editingDailyId);
+    save();
+    dailyFormDialog.close();
+    if (recDialog.open) renderRecList();
+    render({ keepScroll: true });
+  });
 
   /* ---------- คลิกในหน้าเดือน ---------- */
   q('#app').addEventListener('click', (ev) => {
@@ -345,6 +535,8 @@ window.Money = (() => {
     else if (mact === 'txn') openTxnForm({ txnId: id });
     else if (mact === 'pending-ok') confirmRecurring(id, ym);
     else if (mact === 'pending-edit') openTxnForm({ recurringId: id, period: ym });
+    else if (mact === 'daily-ok') confirmDaily(id);
+    else if (mact === 'daily-edit') openTxnForm({ dailyId: id });
     else if (mact === 'recurring') openRecList();
     else if (mact === 'categories') openCatList();
     else if (mact === 'save-left') openSaveLeft();
@@ -403,23 +595,26 @@ window.Money = (() => {
     txnCtx = ctx;
     const t = ctx.txnId ? state.txns.find((x) => x.id === ctx.txnId) : null;
     const r = ctx.recurringId ? state.recurring.find((x) => x.id === ctx.recurringId) : null;
+    const dl = ctx.dailyId ? state.daily.find((x) => x.id === ctx.dailyId) : null;
     const month = ctx.month || curMonth();
     const defDate = month === curMonth() ? today() : dateInMonth(month, 1);
     const type = t?.type || r?.type || 'expense';
-    txnForm.amount.value = t?.amount ?? r?.amount ?? '';
-    txnForm.date.value = t?.date || (r ? dateInMonth(ctx.period, r.day) : defDate);
-    txnForm.note.value = t?.note ?? r?.name ?? '';
+    txnForm.amount.value = t?.amount ?? r?.amount ?? (dl ? dailyAmount(dl) || '' : '');
+    txnForm.date.value = t?.date || (r ? dateInMonth(ctx.period, r.day) : dl ? today() : defDate);
+    txnForm.note.value = t?.note ?? r?.name ?? dl?.name ?? '';
     txnForm.goalId.innerHTML = '';
     txnForm.first.checked = !!(t ? t.first : r?.first);
     const le = t ? linkedEntry(t) : null;
     const preferGoal = t ? (le ? le.goalId : '') : r ? (r.goalId && goalById(r.goalId) ? r.goalId : '') : undefined;
-    setTxnType(type, t?.categoryId || r?.categoryId, preferGoal);
+    setTxnType(type, t?.categoryId || r?.categoryId || dl?.categoryId, preferGoal);
     const info = q('#txnLinkInfo');
     info.hidden = true;
     if (le) { info.hidden = false; info.textContent = 'รายการนี้ผูกกับยอดฝากในเป้าออม แก้/ลบที่นี่ ยอดฝากจะเปลี่ยนตาม'; }
     else if (t?.recurringId || r) { info.hidden = false; info.textContent = `รายการประจำ${r ? ` "${r.name}" เดือน${fmtMonth(ctx.period)}` : ''}`; }
+    else if (t?.dailyId || dl) { info.hidden = false; info.textContent = dl ? `รายจ่ายรายวัน "${dl.name}" · ${dailyNote(dl)}` : 'รายจ่ายรายวัน'; }
     q('#txnDeleteBtn').hidden = !t;
-    q('#txnSkipBtn').hidden = !r;
+    q('#txnSkipBtn').hidden = !r && !dl;
+    q('#txnSkipBtn').textContent = dl ? 'วันนี้ไม่มี' : 'ข้ามเดือนนี้';
     txnDialog.showModal();
     if (!t && !r) setTimeout(() => txnForm.amount.focus(), 250);
   }
@@ -448,6 +643,7 @@ window.Money = (() => {
     } else {
       t = { id: uid(), createdAt: Date.now(), ...data };
       if (txnCtx.recurringId) { t.recurringId = txnCtx.recurringId; t.period = txnCtx.period; }
+      if (txnCtx.dailyId) t.dailyId = txnCtx.dailyId;
       state.txns.push(t);
     }
     linkTxnToGoal(t, goalId);
@@ -469,7 +665,8 @@ window.Money = (() => {
 
   q('#txnSkipBtn').addEventListener('click', () => {
     txnDialog.close();
-    skipRecurring(txnCtx.recurringId, txnCtx.period);
+    if (txnCtx.dailyId) skipDaily(txnCtx.dailyId);
+    else skipRecurring(txnCtx.recurringId, txnCtx.period);
   });
 
   function deleteTxn(id) {
@@ -585,8 +782,9 @@ window.Money = (() => {
       <div class="card entry-list">${rows('income')}</div>
       <div class="sub-head"><span>รายจ่ายประจำ</span></div>
       <div class="card entry-list">${rows('expense')}</div>
+      <button type="button" class="btn block" data-rec-add>${ico('plus')} เพิ่มรายการประจำ</button>
+      ${dailySettingsHtml()}
       <div class="actions">
-        <button type="button" class="btn" data-rec-add>${ico('plus')} เพิ่มรายการประจำ</button>
         <span class="spacer"></span>
         <button type="button" class="btn primary" data-close>เสร็จ</button>
       </div>`;
@@ -595,6 +793,9 @@ window.Money = (() => {
   q('#recBody').addEventListener('click', (ev) => {
     const cal = ev.target.closest('[data-cal]');
     if (cal) return addToCalendar(state.recurring.find((x) => x.id === cal.dataset.cal));
+    const drow = ev.target.closest('[data-daily]');
+    if (drow) return openDailyForm(drow.dataset.daily);
+    if (ev.target.closest('[data-daily-add]')) return openDailyForm();
     const row = ev.target.closest('[data-rec]');
     if (row) return openRecForm(row.dataset.rec);
     if (ev.target.closest('[data-rec-add]')) openRecForm();
