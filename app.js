@@ -2,7 +2,7 @@
 
 /* ================= ข้อมูล ================= */
 const STORAGE_KEY = 'kapook-om-v1'; // อย่าเปลี่ยน — เป็นที่เก็บข้อมูล
-const APP_VERSION = '29';
+const APP_VERSION = '30';
 // ชุดข้อมูลทั้งหมด (ต้องตรงกับ NAMES ใน cloud.js)
 const COLLECTIONS = ['goals', 'entries', 'txns', 'categories', 'recurring', 'plans', 'daily'];
 // 15 อันแรกแสดงตลอด ที่เหลือกด "แสดงเพิ่มเติม"
@@ -1020,7 +1020,8 @@ $('#importFile').addEventListener('change', async (ev) => {
 $('#slipBtn').addEventListener('click', () => {
   const r = route();
   menuDialog.close();
-  window.openSlip(r.view === 'money' ? r.month : Money.curMonth());
+  // แท็บรายรับรายจ่าย → สลิปรายรับรายจ่ายของเดือนที่ดูอยู่, แท็บเงินออม → สลิปเงินออม
+  window.openSlip(r.view === 'money' ? r.month : Money.curMonth(), r.view === 'money' ? 'money' : 'savings');
 });
 $('#resetBtn').addEventListener('click', async () => {
   if (!(await askConfirm({ title: 'ลบข้อมูลทั้งหมด?', text: 'ควร Export สำรองก่อน', ok: 'ลบทั้งหมด', danger: true }))) return;

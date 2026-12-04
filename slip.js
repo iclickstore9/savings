@@ -53,6 +53,54 @@
     };
   }
 
+  // สลิปเงินออม: ยอด ณ สิ้นเดือนที่เลือก (นับเฉพาะรายการที่ลงวันที่ไม่เกินสิ้นเดือนนั้น)
+  function savingsData(ym) {
+    const isCur = ym === Money.curMonth();
+    const end = `${ym}-31`;
+    const nextStart = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 1).getTime();
+    const all = state.entries;
+    state.entries = all.filter((e) => e.date <= end);
+    try {
+      const kind = (g) => (isAccrue(g) ? 'accrue' : goalType(g));
+      const monthNet = (g) => all.filter((e) => e.goalId === g.id && e.date.startsWith(ym)).reduce((s, e) => s + signed(e), 0);
+      const groups = { saving: [], invest: [], debt: [], accrue: [] };
+      for (const g of state.goals) {
+        // เป้าที่สร้างหลังเดือนนั้น และไม่มีรายการในช่วงนั้น → ไม่แสดงในสลิปย้อนหลัง
+        if (!isCur && g.createdAt > nextStart && !state.entries.some((e) => e.goalId === g.id)) continue;
+        const k = kind(g);
+        const target = numOr0(g.target);
+        const base = { name: g.name, color: g.color || '#0f766e', month: monthNet(g), excluded: !!g.excludeTotal && (k === 'saving' || k === 'invest') };
+        if (k === 'saving') {
+          const value = balanceOf(g.id);
+          groups.saving.push({ ...base, value, target, ratio: target ? value / target : null });
+        } else if (k === 'invest') {
+          const cost = balanceOf(g.id);
+          const known = isCur && hasMarket(g);
+          const value = known ? numOr0(g.marketValue) : cost;
+          groups.invest.push({ ...base, value, cost, known, pl: value - cost, pct: cost > 0 ? ((value - cost) / cost) * 100 : 0, ratio: target ? value / target : null });
+        } else {
+          const info = debtInfo(g);
+          groups[k].push({ ...base, info, ratio: info.total ? info.pct : null });
+        }
+      }
+      const counted = [...groups.saving, ...groups.invest].filter((x) => !x.excluded);
+      const sum = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
+      return {
+        kind: 'savings', ym, isCur, groups,
+        total: sum(counted, (x) => x.value),
+        monthSaving: sum(groups.saving.filter((x) => !x.excluded), (x) => x.month),
+        monthInvest: sum(groups.invest.filter((x) => !x.excluded), (x) => x.month),
+        debtPaid: sum(groups.debt, (x) => Math.max(0, x.month)),
+        debtLeft: sum(groups.debt, (x) => x.info.remaining),
+        accrueTotal: sum(groups.accrue, (x) => x.info.paid),
+        pie: counted.filter((x) => x.value > 0),
+        count: Object.values(groups).reduce((s, a) => s + a.length, 0),
+      };
+    } finally {
+      state.entries = all;
+    }
+  }
+
   function loadIcon(name, color) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
     const img = new Image();
@@ -111,17 +159,23 @@
     ctx.save(); ctx.globalAlpha = 0.18; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(L + 22, y + 42, 22, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     if (icon) ctx.drawImage(icon, L + 10, y + 30, 24, 24);
     text('กระปุกออม', L + 56, y + 38, { w: 600, size: 18, color: '#fff' });
-    ctx.save(); ctx.globalAlpha = 0.85; text(mode === 'items' ? 'รายการรับ-จ่าย พร้อมยอดคงเหลือ' : 'สลิปสรุปรายรับรายจ่าย', L + 56, y + 58, { size: 12, color: '#fff' }); ctx.restore();
+    ctx.save(); ctx.globalAlpha = 0.85; text(mode === 'savings' ? 'สลิปสรุปเงินออม' : mode === 'items' ? 'รายการรับ-จ่าย พร้อมยอดคงเหลือ' : 'สลิปสรุปรายรับรายจ่าย', L + 56, y + 58, { size: 12, color: '#fff' }); ctx.restore();
     y += 84;
 
-    y += 34; text('สรุปยอดประจำเดือน', W / 2, y, { size: 13, color: MUTED, align: 'center' });
+    y += 34; text(mode === 'savings' ? (d.isCur ? 'สรุปเงินออม ณ วันนี้' : 'สรุปเงินออม ณ สิ้นเดือน') : 'สรุปยอดประจำเดือน', W / 2, y, { size: 13, color: MUTED, align: 'center' });
     y += 28; text(fmtMonth(d.ym), W / 2, y, { w: 600, size: 20, align: 'center' });
+    if (mode === 'savings') {
+      y += 32; text('เงินออมทั้งหมด', W / 2, y, { size: 12, color: MUTED, align: 'center' });
+      y += 38; text(fmt(d.total), W / 2, y, { w: 700, size: 34, color: A, align: 'center' });
+      y += 26; text(`เดือนนี้ ${signedFmt2(d.monthSaving + d.monthInvest)}`, W / 2, y, { size: 12, color: d.monthSaving + d.monthInvest < 0 ? OUT : MUTED, align: 'center' });
+    } else {
     y += 32; text('คงเหลือ', W / 2, y, { size: 12, color: MUTED, align: 'center' });
     y += 38; text(`${d.balance < 0 ? '−' : ''}${fmt(Math.abs(d.balance))}`, W / 2, y, { w: 700, size: 34, color: d.balance < 0 ? OUT : A, align: 'center' });
     if (d.perDay) {
       y += 26;
       text(d.balance > 0 ? `เฉลี่ยใช้ได้วันละ ${fmt(d.perDay.per)} · เหลือ ${d.perDay.daysLeft} วัน` : `คงเหลือหมดแล้ว · เหลืออีก ${d.perDay.daysLeft} วัน`,
         W / 2, y, { size: 12, color: MUTED, align: 'center' });
+    }
     }
 
     // เส้นประ + รอยเว้าสองข้างแบบสลิป
@@ -137,10 +191,112 @@
     };
     const heading = (s) => { y += 30; text(s, L, y, { w: 600, size: 14 }); y += 2; };
 
+    const dot = (color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(L + 5, y - 5, 5, 0, Math.PI * 2); ctx.fill(); };
+    const bar = (color, ratio) => {
+      y += 8;
+      ctx.fillStyle = '#eef2f6'; ctx.beginPath(); ctx.roundRect(L + 18, y, R - L - 18, 4, 2); ctx.fill();
+      ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(L + 18, y, Math.max(4, (R - L - 18) * Math.min(1, Math.max(0, ratio))), 4, 2); ctx.fill();
+      y += 4;
+    };
+    const donut = (parts, total, label, color) => {
+      const cy = y + 84, rO = 66, rI = 44;
+      let ang = -Math.PI / 2;
+      for (const c of parts) {
+        const sweep = (c.amount / (total || 1)) * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(W / 2, cy, rO, ang, ang + sweep); ctx.arc(W / 2, cy, rI, ang + sweep, ang, true); ctx.closePath();
+        ctx.fillStyle = c.color; ctx.fill();
+        if (parts.length > 1) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); }
+        ang += sweep;
+      }
+      text(label, W / 2, cy - 4, { size: 10, color: MUTED, align: 'center' });
+      text(fmt(total), W / 2, cy + 14, { w: 600, size: total >= 1e6 ? 11 : 13, color, align: 'center' });
+      y = cy + rO + 6;
+    };
+
+    if (mode === 'savings') {
+      const G = d.groups;
+      cut();
+      row('ฝากเข้าเป้าหมายออมเดือนนี้', signedFmt2(d.monthSaving), d.monthSaving < 0 ? OUT : A);
+      if (G.invest.length) row('ลงทุนเพิ่มเดือนนี้', signedFmt2(d.monthInvest), d.monthInvest < 0 ? OUT : A);
+      if (G.debt.length) { row('ชำระหนี้/ผ่อนเดือนนี้', fmt(d.debtPaid)); row('หนี้คงเหลือรวม', fmt(d.debtLeft), OUT); }
+      if (G.accrue.length) row('เงินสะสมรวม', fmt(d.accrueTotal));
+
+      // ชื่อ + ยอด (บรรทัดแรก), รายละเอียดซ้าย/ขวา (บรรทัดสอง), แถบความคืบหน้า
+      const item = ({ name, color, value, left, right, rightColor, ratio, tag }) => {
+        y += 26; dot(color);
+        ctx.font = F(600, 13); const aw = ctx.measureText(value).width;
+        ctx.font = F(400, 10); const tw = tag ? ctx.measureText(tag).width + 8 : 0;
+        const nameMax = R - L - 18 - aw - 14 - tw;
+        text(name, L + 18, y, { size: 13, max: nameMax });
+        if (tag) { ctx.font = F(400, 13); const nw = ctx.measureText(fit(ctx, name, nameMax)).width; text(tag, L + 18 + nw + 6, y, { size: 10, color: MUTED }); }
+        text(value, R, y, { w: 600, size: 13, align: 'right' });
+        y += 17;
+        ctx.font = F(400, 11); const rw = right ? ctx.measureText(right).width : 0;
+        if (left) text(left, L + 18, y, { size: 11, color: MUTED, max: R - L - 18 - rw - 10 });
+        if (right) text(right, R, y, { size: 11, color: rightColor || MUTED, align: 'right' });
+        if (ratio !== null && ratio !== undefined) bar(color, ratio);
+        y += 4;
+      };
+      const section = (title, sumText) => {
+        cut(); y += 30; text(title, L, y, { w: 600, size: 14 });
+        if (sumText) text(sumText, R, y, { size: 12, color: MUTED, align: 'right' });
+        y += 2;
+      };
+      const monthTxt = (m) => (m ? `เดือนนี้ ${signedFmt2(m)}` : '');
+      const monthColor = (m) => (m < 0 ? OUT : A);
+
+      if (d.pie.length) {
+        cut(); y += 30; text('สัดส่วนเงินออม', L, y, { w: 600, size: 14 }); y += 2;
+        donut(d.pie.map((x) => ({ amount: x.value, color: x.color })), d.total, 'รวม', A);
+      }
+      if (!d.count) { cut(); y += 26; text('ยังไม่มีเป้าหมาย', L, y, { size: 13, color: MUTED }); }
+      if (G.saving.length) {
+        section('เป้าหมายออม', fmt(G.saving.filter((x) => !x.excluded).reduce((s, x) => s + x.value, 0)));
+        for (const x of G.saving) item({
+          name: x.name, color: x.color, value: fmt(x.value), tag: x.excluded ? 'ไม่นับรวม' : '',
+          left: x.target ? `เป้า ${fmt(x.target)} · ${Math.floor(x.ratio * 100)}%` : 'ไม่ได้ตั้งเป้า',
+          right: monthTxt(x.month), rightColor: monthColor(x.month), ratio: x.ratio,
+        });
+      }
+      if (G.invest.length) {
+        section('การลงทุน', fmt(G.invest.filter((x) => !x.excluded).reduce((s, x) => s + x.value, 0)));
+        for (const x of G.invest) item({
+          name: x.name, color: x.color, value: fmt(x.value), tag: x.excluded ? 'ไม่นับรวม' : '',
+          left: `ทุน ${fmt(x.cost)}${x.month ? ` · ${monthTxt(x.month)}` : ''}`,
+          right: x.known && x.cost > 0 ? `${signedFmt2(Math.round(x.pl * 100) / 100)} (${x.pct >= 0 ? '+' : '−'}${Math.abs(x.pct).toFixed(1)}%)` : d.isCur ? 'ยังไม่ระบุมูลค่า' : 'แสดงเป็นต้นทุน',
+          rightColor: x.known && x.cost > 0 ? (x.pl >= 0 ? IN : OUT) : MUTED, ratio: x.ratio,
+        });
+      }
+      if (G.debt.length) {
+        section('หนี้/ผ่อน', `คงเหลือ ${fmt(d.debtLeft)}`);
+        for (const x of G.debt) {
+          const i = x.info;
+          item({
+            name: x.name, color: x.color, value: fmt(i.remaining),
+            left: !i.remaining ? 'จ่ายครบแล้ว' : i.mode === 'steps' ? `จ่ายแล้ว ${fmt(i.paid)} จาก ${fmt(i.total)}` : `ส่งแล้ว ${i.paidCount}/${i.count} งวด · เหลือ ${i.left} งวด`,
+            right: x.month > 0 ? `เดือนนี้ ${fmt(x.month)}` : '', rightColor: A, ratio: x.ratio,
+          });
+        }
+      }
+      if (G.accrue.length) {
+        section('เงินสะสม', fmt(d.accrueTotal));
+        for (const x of G.accrue) {
+          const i = x.info;
+          item({
+            name: x.name, color: x.color, value: fmt(i.paid),
+            left: i.left ? `ส่งแล้ว ${i.paidCount}/${i.count} งวด · เหลือ ${i.left} งวด` : `ส่งครบ ${i.count} งวดแล้ว`,
+            right: x.month > 0 ? `เดือนนี้ +${fmt(x.month)}` : '', rightColor: A, ratio: x.ratio,
+          });
+        }
+      }
+    }
+
+    if (mode !== 'savings') {
     cut();
     row('รายรับ', `+${fmt(d.income)}`, IN);
     row('รายจ่าย', `−${fmt(d.expense)}`, OUT);
     row('จำนวนรายการ', `${d.count} รายการ`);
+    }
 
     if (mode === 'items') {
       cut();
@@ -179,7 +335,7 @@
       }
     }
 
-    if (mode !== 'items') {
+    if (mode === 'summary') {
     cut();
     heading('รายจ่ายตามหมวด');
     if (!d.expCats.length) { y += 24; text('ยังไม่มีรายจ่าย', L, y, { size: 13, color: MUTED }); }
@@ -236,7 +392,8 @@
 
     cut();
     const now = new Date();
-    const ref = `KO-${d.ym.slice(2, 4)}${d.ym.slice(5)}-${pad(Math.round(d.income * 7 + d.expense * 13 + d.count * 31) % 10000).padStart(4, '0')}`;
+    const seed = mode === 'savings' ? Math.round(d.total * 7 + d.count * 31) : Math.round(d.income * 7 + d.expense * 13 + d.count * 31);
+    const ref = `${mode === 'savings' ? 'KS' : 'KO'}-${d.ym.slice(2, 4)}${d.ym.slice(5)}-${String(Math.abs(seed) % 10000).padStart(4, '0')}`;
     y += 22;
     text(`ออกเมื่อ ${now.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} ${pad(now.getHours())}:${pad(now.getMinutes())} น.`, L, y, { size: 11, color: MUTED });
     text(`เลขที่ ${ref}`, R, y, { size: 11, color: MUTED, align: 'right' });
@@ -249,7 +406,7 @@
     if (document.fonts?.load) {
       await Promise.all([400, 600, 700].map((w) => document.fonts.load(F(w, 16), 'กขค ฿0123')).concat(document.fonts.ready)).catch(() => {});
     }
-    const d = slipData(ym);
+    const d = mode === 'savings' ? savingsData(ym) : slipData(ym);
     const icon = await loadIcon('piggy-bank', '#ffffff');
     const mark = await loadIcon('piggy-bank', accent());
     const tmp = document.createElement('canvas').getContext('2d');
@@ -268,7 +425,7 @@
   const dlg = document.getElementById('slipDialog');
   let curYm = null, curBlob = null, curUrl = null, seq = 0;
   const curMode = () => (dlg.querySelector('[name=slipMode]:checked')?.value || 'summary');
-  const fileName = () => `สลิป-${curYm}${curMode() === 'items' ? '-รายการ' : ''}.png`;
+  const fileName = () => `${curMode() === 'savings' ? 'สลิปเงินออม' : 'สลิป'}-${curYm}${curMode() === 'items' ? '-รายการ' : ''}.png`;
 
   async function show(ym) {
     curYm = ym;
@@ -287,7 +444,9 @@
     img.style.opacity = '';
   }
 
-  window.openSlip = (ym) => {
+  window.openSlip = (ym, mode) => {
+    const want = mode === 'savings' ? 'savings' : curMode() === 'savings' ? 'summary' : curMode();
+    dlg.querySelector(`[name=slipMode][value=${want}]`).checked = true;
     document.getElementById('slipShare').hidden = !(navigator.canShare && navigator.canShare({ files: [new File([''], 'a.png', { type: 'image/png' })] }));
     if (!dlg.open) dlg.showModal();
     show(ym || Money.curMonth());
@@ -307,5 +466,5 @@
     try { await navigator.share({ files: [new File([curBlob], fileName(), { type: 'image/png' })], title: `สลิป ${fmtMonth(curYm)}` }); }
     catch (e) { /* ผู้ใช้กดยกเลิก */ }
   });
-  window.Slip = { slipData, renderSlip };
+  window.Slip = { slipData, savingsData, renderSlip };
 })();
