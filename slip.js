@@ -37,8 +37,17 @@
       const daysLeft = Money.lastDay(ym) - parseInt(today().slice(8), 10) + 1;
       perDay = { daysLeft, per: income - expense > 0 ? Math.floor((income - expense) / daysLeft) : 0 };
     }
+    // แยกรายการ: เรียงตามวัน (รายรับที่ปัก "ต้นเดือน" มาก่อน) พร้อมยอดคงเหลือสะสมหลังแต่ละรายการ
+    let bal = 0;
+    const items = [...list]
+      .sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0) || a.date.localeCompare(b.date) || a.createdAt - b.createdAt)
+      .map((t) => {
+        bal += t.type === 'income' ? t.amount : -t.amount;
+        const cat = Money.catOf(t.categoryId).name;
+        return { date: t.date, type: t.type, amount: t.amount, bal, title: t.note || cat, sub: t.note && t.note !== cat ? cat : '' };
+      });
     return {
-      ym, income, expense, balance: income - expense, count: list.length,
+      ym, income, expense, balance: income - expense, count: list.length, items,
       expCats: top(group('expense'), 8), incCats: top(group('income'), 5),
       hasGoals: state.goals.length > 0, savedMonth, savingTotal, debtPaid, perDay,
     };
@@ -59,7 +68,7 @@
   const signedFmt2 = (v) => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
 
   // วาดทั้งสลิป คืนค่าความสูงทั้งหมด (รอบแรกวาดทิ้งเพื่อหาความสูง รอบสองวาดจริง)
-  function layout(ctx, d, icon, H, mark) {
+  function layout(ctx, d, icon, H, mark, mode) {
     const A = accent();
     const text = (s, x, y, { w = 400, size = 13, color = INK, align = 'left', max } = {}) => {
       ctx.font = F(w, size); ctx.fillStyle = color; ctx.textAlign = align;
@@ -102,7 +111,7 @@
     ctx.save(); ctx.globalAlpha = 0.18; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(L + 22, y + 42, 22, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     if (icon) ctx.drawImage(icon, L + 10, y + 30, 24, 24);
     text('กระปุกออม', L + 56, y + 38, { w: 600, size: 18, color: '#fff' });
-    ctx.save(); ctx.globalAlpha = 0.85; text('สลิปสรุปรายรับรายจ่าย', L + 56, y + 58, { size: 12, color: '#fff' }); ctx.restore();
+    ctx.save(); ctx.globalAlpha = 0.85; text(mode === 'items' ? 'รายการรับ-จ่าย พร้อมยอดคงเหลือ' : 'สลิปสรุปรายรับรายจ่าย', L + 56, y + 58, { size: 12, color: '#fff' }); ctx.restore();
     y += 84;
 
     y += 34; text('สรุปยอดประจำเดือน', W / 2, y, { size: 13, color: MUTED, align: 'center' });
@@ -133,6 +142,44 @@
     row('รายจ่าย', `−${fmt(d.expense)}`, OUT);
     row('จำนวนรายการ', `${d.count} รายการ`);
 
+    if (mode === 'items') {
+      cut();
+      heading('รายการ');
+      y += 20;
+      text('วันที่', L, y, { size: 10, color: MUTED });
+      text('รายการ', L + 46, y, { size: 10, color: MUTED });
+      text('จำนวนเงิน / คงเหลือ', R, y, { size: 10, color: MUTED, align: 'right' });
+      y += 8;
+      if (!d.items.length) { y += 24; text('ยังไม่มีรายการ', L, y, { size: 13, color: MUTED }); }
+      let prevDate = '';
+      for (const it of d.items) {
+        ctx.fillStyle = '#e5e7eb'; ctx.fillRect(L, y, R - L, 0.75);
+        y += 20;
+        const inc = it.type === 'income';
+        const amt = `${inc ? '+' : '−'}${fmt(it.amount)}`;
+        ctx.font = F(600, 13); const aw = ctx.measureText(amt).width;
+        if (it.date !== prevDate) {
+          const dt = new Date(it.date + 'T00:00:00');
+          text(dt.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }), L, y, { size: 11, color: MUTED });
+          prevDate = it.date;
+        }
+        text(it.title, L + 46, y, { size: 13, max: R - L - 46 - aw - 10 });
+        text(amt, R, y, { w: 600, size: 13, color: inc ? IN : OUT, align: 'right' });
+        y += 17;
+        const balTxt = `คงเหลือ ${it.bal < 0 ? '−' : ''}${fmt(Math.abs(it.bal))}`;
+        ctx.font = F(400, 11); const bw = ctx.measureText(balTxt).width;
+        if (it.sub) text(it.sub, L + 46, y, { size: 11, color: MUTED, max: R - L - 46 - bw - 10 });
+        text(balTxt, R, y, { size: 11, color: it.bal < 0 ? OUT : MUTED, align: 'right' });
+        y += 9;
+      }
+      if (d.items.length) {
+        ctx.fillStyle = '#e5e7eb'; ctx.fillRect(L, y, R - L, 0.75);
+        y += 24; text('คงเหลือสิ้นสุด', L, y, { w: 600, size: 14 });
+        text(`${d.balance < 0 ? '−' : ''}${fmt(Math.abs(d.balance))}`, R, y, { w: 700, size: 15, color: d.balance < 0 ? OUT : A, align: 'right' });
+      }
+    }
+
+    if (mode !== 'items') {
     cut();
     heading('รายจ่ายตามหมวด');
     if (!d.expCats.length) { y += 24; text('ยังไม่มีรายจ่าย', L, y, { size: 13, color: MUTED }); }
@@ -185,6 +232,7 @@
       row('เงินออมทั้งหมด', fmt(d.savingTotal));
       if (d.debtPaid > 0) row('ชำระหนี้/ผ่อนเดือนนี้', fmt(d.debtPaid));
     }
+    }
 
     cut();
     const now = new Date();
@@ -197,7 +245,7 @@
     return y + 7 + 16;
   }
 
-  async function renderSlip(ym) {
+  async function renderSlip(ym, mode = 'summary') {
     if (document.fonts?.load) {
       await Promise.all([400, 600, 700].map((w) => document.fonts.load(F(w, 16), 'กขค ฿0123')).concat(document.fonts.ready)).catch(() => {});
     }
@@ -205,19 +253,22 @@
     const icon = await loadIcon('piggy-bank', '#ffffff');
     const mark = await loadIcon('piggy-bank', accent());
     const tmp = document.createElement('canvas').getContext('2d');
-    const H = Math.ceil(layout(tmp, d, null, 0));
+    const H = Math.ceil(layout(tmp, d, null, 0, null, mode));
+    // รายการเยอะ → ลดความละเอียดลง ไม่ให้เกินขนาด canvas ที่มือถือรับได้ (iPhone ~16 ล้านพิกเซล)
+    const sc = Math.min(S, Math.sqrt(16e6 / (W * H)), 32000 / H);
     const c = document.createElement('canvas');
-    c.width = W * S; c.height = H * S;
+    c.width = Math.floor(W * sc); c.height = Math.floor(H * sc);
     const ctx = c.getContext('2d');
-    ctx.scale(S, S);
-    layout(ctx, d, icon, H, mark);
+    ctx.scale(sc, sc);
+    layout(ctx, d, icon, H, mark, mode);
     return c;
   }
 
   /* ---------- หน้าต่างสลิป ---------- */
   const dlg = document.getElementById('slipDialog');
-  let curYm = null, curBlob = null, curUrl = null;
-  const fileName = () => `สลิป-${curYm}.png`;
+  let curYm = null, curBlob = null, curUrl = null, seq = 0;
+  const curMode = () => (dlg.querySelector('[name=slipMode]:checked')?.value || 'summary');
+  const fileName = () => `สลิป-${curYm}${curMode() === 'items' ? '-รายการ' : ''}.png`;
 
   async function show(ym) {
     curYm = ym;
@@ -225,8 +276,11 @@
     document.getElementById('slipNext').disabled = ym >= Money.curMonth();
     const img = document.getElementById('slipImg');
     img.style.opacity = '.4';
-    const c = await renderSlip(ym);
-    curBlob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    const my = ++seq;
+    const c = await renderSlip(ym, curMode());
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    if (my !== seq) return;  // กดเปลี่ยนเดือน/แบบเร็วๆ → ใช้ผลล่าสุดเท่านั้น
+    curBlob = blob;
     if (curUrl) URL.revokeObjectURL(curUrl);
     curUrl = URL.createObjectURL(curBlob);
     img.src = curUrl;
@@ -238,6 +292,7 @@
     if (!dlg.open) dlg.showModal();
     show(ym || Money.curMonth());
   };
+  dlg.querySelectorAll('[name=slipMode]').forEach((r) => r.addEventListener('change', () => show(curYm)));
   document.getElementById('slipPrev').addEventListener('click', () => show(Money.shiftMonth(curYm, -1)));
   document.getElementById('slipNext').addEventListener('click', () => show(Money.shiftMonth(curYm, 1)));
   document.getElementById('slipSave').addEventListener('click', () => {
