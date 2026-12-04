@@ -2,7 +2,7 @@
 
 /* ================= ข้อมูล ================= */
 const STORAGE_KEY = 'kapook-om-v1'; // อย่าเปลี่ยน — เป็นที่เก็บข้อมูล
-const APP_VERSION = '25';
+const APP_VERSION = '28';
 // ชุดข้อมูลทั้งหมด (ต้องตรงกับ NAMES ใน cloud.js)
 const COLLECTIONS = ['goals', 'entries', 'txns', 'categories', 'recurring', 'plans', 'daily'];
 // 15 อันแรกแสดงตลอด ที่เหลือกด "แสดงเพิ่มเติม"
@@ -132,7 +132,8 @@ const showAlert = (title, text) => askConfirm({ title, text, ok: 'ตกลง',
 window.askConfirm = askConfirm;
 $('#cdOk').addEventListener('click', () => { const r = cdResolve; cdResolve = null; $('#confirmDialog').close(); r?.(true); });
 $('#cdCancel').addEventListener('click', () => $('#confirmDialog').close());
-$('#confirmDialog').addEventListener('close', () => cdResolve?.(false));
+// close ของกล่องก่อนหน้ามาถึงช้า (หลังเปิดกล่องถัดไปแล้ว) → ไม่ต้องยกเลิกกล่องใหม่
+$('#confirmDialog').addEventListener('close', () => { if (!$('#confirmDialog').open) cdResolve?.(false); });
 
 // action = { label, fn } → ปุ่มในแถบแจ้งเตือน (เช่น "เลิกทำ") แสดงนานขึ้น
 function toast(msg, action) {
@@ -1016,6 +1017,11 @@ $('#importFile').addEventListener('change', async (ev) => {
   }
 });
 
+$('#slipBtn').addEventListener('click', () => {
+  const r = route();
+  menuDialog.close();
+  window.openSlip(r.view === 'money' ? r.month : Money.curMonth());
+});
 $('#resetBtn').addEventListener('click', async () => {
   if (!(await askConfirm({ title: 'ลบข้อมูลทั้งหมด?', text: 'ควร Export สำรองก่อน', ok: 'ลบทั้งหมด', danger: true }))) return;
   if (!(await askConfirm({ title: 'ยืนยันอีกครั้ง', text: 'ลบทั้งหมดจริงหรือไม่? ย้อนกลับไม่ได้', ok: 'ลบเลย', danger: true }))) return;

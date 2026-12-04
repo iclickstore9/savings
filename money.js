@@ -146,6 +146,21 @@ window.Money = (() => {
       compare = `<div class="ms-compare ${d > 0 ? 'up' : 'down'}">${ico(d > 0 ? 'trending-up' : 'arrow-down-left')} ${compare}</div>`;
     }
 
+    // เดือนปัจจุบัน: คงเหลือ ÷ จำนวนวันที่เหลือ (รวมวันนี้)
+    let perDay = '';
+    if (ym === curMonth()) {
+      const daysLeft = lastDay(ym) - parseInt(today().slice(8), 10) + 1;
+      const pendNet = pending.reduce((s, r) => s + (r.type === 'income' ? r.amount : -r.amount), 0);
+      const after = balance + pendNet;
+      const main = balance > 0
+        ? `เฉลี่ยใช้ได้วันละ <b>${fmt(Math.floor(balance / daysLeft))}</b> · เหลือ ${daysLeft} วัน`
+        : `คงเหลือหมดแล้ว · เหลืออีก ${daysLeft} วัน`;
+      const sub = pending.length && pendNet !== 0
+        ? `<div class="ms-avg-sub">ถ้ารวมรายการประจำที่ยังไม่ยืนยัน: ${after > 0 ? `วันละ ${fmt(Math.floor(after / daysLeft))}` : 'ไม่พอใช้'}</div>`
+        : '';
+      perDay = `<div class="ms-avg">${ico('calendar-clock')}<div><div>${main}</div>${sub}</div></div>`;
+    }
+
     // รายจ่ายตามหมวด — แท่งแนวนอนเรียงมาก→น้อย สีเดียว
     const byCat = {};
     for (const t of list) if (t.type === 'expense') byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount;
@@ -221,6 +236,7 @@ window.Money = (() => {
           <div class="k">คงเหลือ</div>
           <div class="big ${balance < 0 ? 'neg' : ''}">${balance < 0 ? '−' : ''}${fmt(Math.abs(balance))}</div>
         </div>
+        ${perDay}
         ${compare}
         ${balance > 0 ? `<button class="btn save-left" data-mact="save-left">${ico('piggy-bank')} ออมเงินที่เหลือ</button>` : ''}
       </section>
@@ -995,5 +1011,5 @@ window.Money = (() => {
     toast(`ออม ${fmt(amount)} เข้า "${g.name}" แล้ว`);
   });
 
-  return { calendarUrl, renderMoney, openTxnForm, ensureCategories, onEntryChanged, onEntryDeleted, onGoalDeleted, pendingOf, curMonth };
+  return { calendarUrl, renderMoney, openTxnForm, ensureCategories, onEntryChanged, onEntryDeleted, onGoalDeleted, pendingOf, curMonth, txnsOf, catOf, lastDay, shiftMonth };
 })();

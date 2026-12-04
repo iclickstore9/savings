@@ -349,12 +349,31 @@
         <div id="themeBox"></div>
       </div>
 
+      <button class="btn block primary-soft" id="slipBtn"><span data-ico="receipt"></span> บันทึกสลิปรายเดือน (รูปภาพ)</button>
       <p class="muted" id="localNote">ข้อมูลเก็บไว้ในเครื่องนี้เท่านั้น ควร Export สำรองเป็นระยะ</p>
       <button class="btn block" id="exportBtn"><span data-ico="download"></span> Export สำรองข้อมูล (.json)</button>
       <button class="btn block" id="importBtn"><span data-ico="upload"></span> Import จากไฟล์สำรอง</button>
       <input type="file" id="importFile" accept="application/json,.json" hidden />
       <button class="btn block danger" id="resetBtn"><span data-ico="trash-2"></span> ลบข้อมูลทั้งหมด</button>
       <div class="actions"><span class="muted small" id="appVersion"></span><span class="spacer"></span><button class="btn ghost" data-close>ปิด</button></div>
+    </div>
+  </dialog>
+
+  <!-- สลิปสรุปรายเดือนเป็นรูป -->
+  <dialog id="slipDialog">
+    <div class="menu">
+      <div class="slip-nav">
+        <button type="button" class="icon-btn" id="slipPrev" aria-label="เดือนก่อน"><span data-ico="chevron-left"></span></button>
+        <h2 id="slipMonth"></h2>
+        <button type="button" class="icon-btn" id="slipNext" aria-label="เดือนถัดไป"><span data-ico="chevron-right"></span></button>
+      </div>
+      <div class="slip-preview"><img id="slipImg" alt="สลิปสรุปรายเดือน" /></div>
+      <p class="muted small slip-hint">กดค้างที่รูปเพื่อบันทึกลงเครื่องได้เช่นกัน</p>
+      <div class="cd-actions">
+        <button type="button" class="btn" id="slipShare"><span data-ico="upload"></span> แชร์</button>
+        <button type="button" class="btn primary" id="slipSave"><span data-ico="download"></span> บันทึกรูป</button>
+      </div>
+      <div class="actions"><span class="spacer"></span><button class="btn ghost" data-close>ปิด</button></div>
     </div>
   </dialog>
 
@@ -421,6 +440,7 @@
   <script src="money.js"></script>
   <script src="budget.js"></script>
   <script src="app.js"></script>
+  <script src="slip.js"></script>
   <script type="module" src="cloud.js"></script>
 </body>
 </html>

@@ -382,6 +382,18 @@ html, body { overflow-x: clip; }
 .ms-balance .big.neg { color: var(--out); }
 .ms-compare { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: .82rem; color: var(--muted); margin-top: 4px; }
 .ms-compare .ico { width: 16px; height: 16px; }
+.ms-avg { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; font-size: .88rem; text-align: left; }
+.ms-avg > .ico { width: 18px; height: 18px; color: var(--primary); flex: none; }
+.ms-avg b { color: var(--primary); font-weight: 600; }
+.slip-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.slip-nav h2 { margin: 0; font-size: 1.05rem; }
+.slip-nav .icon-btn:disabled { opacity: .3; }
+.slip-preview { max-height: 58vh; overflow-y: auto; border-radius: 14px; background: var(--bg); }
+.slip-preview img { display: block; width: 100%; height: auto; min-height: 120px; transition: opacity .2s; }
+.slip-hint { text-align: center; margin: 8px 0 4px; }
+#slipShare[hidden] { display: none; }
+#slipDialog .cd-actions:has(#slipShare[hidden]) { grid-template-columns: 1fr; }
+.ms-avg-sub { font-size: .78rem; color: var(--muted); }
 .btn.save-left {
   width: 100%; margin-top: 14px; display: flex; align-items: center; justify-content: center; gap: 8px;
   background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary);
