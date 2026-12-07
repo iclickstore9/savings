@@ -19,6 +19,17 @@ const Stats = (() => {
     return 10 * p;
   };
   const tip = (lines) => esc(lines.join('|'));
+  // รายจ่ายที่เป็น "ออม": หมวดเงินออม หรือเชื่อมไปเป้าออม/ลงทุน/เงินสะสม (จ่ายหนี้ = จ่ายจริง)
+  function isSave(t) {
+    if (t.type !== 'expense') return false;
+    if (t.goalEntryId) {
+      const e = state.entries.find((x) => x.id === t.goalEntryId);
+      const g = e && goalById(e.goalId);
+      if (g) return goalType(g) !== 'debt' || isAccrue(g);
+    }
+    return t.categoryId === 'c-saving';
+  }
+  const saveSum = (list) => list.filter(isSave).reduce((s, t) => s + t.amount, 0);
   const yearOf = (ym) => ym.slice(0, 4);
   const thYear = (y) => +y + 543;
 
@@ -35,24 +46,29 @@ const Stats = (() => {
   }
 
   /* ---------- รายเดือน ---------- */
+  // รายจ่ายในหน้านี้ = "จ่ายจริง" เท่านั้น ไม่รวมเงินที่โอนไปออม (isSave) ซึ่งแสดงแยก
   function monthData(ym) {
     const list = Money.txnsOf(ym);
     const days = Money.lastDay(ym);
     const daily = Array.from({ length: days }, () => 0);
-    for (const t of list) if (t.type === 'expense') daily[+t.date.slice(8) - 1] += t.amount;
+    for (const t of list) if (t.type === 'expense' && !isSave(t)) daily[+t.date.slice(8) - 1] += t.amount;
     const cur = Money.curMonth();
     const passed = ym < cur ? days : ym === cur ? +today().slice(8) : 0;
-    const expense = sumType(list, 'expense'), income = sumType(list, 'income');
+    const income = sumType(list, 'income'), expense = sumType(list, 'expense'), save = saveSum(list);
     const byCat = (l) => {
       const m = new Map();
-      for (const t of l) if (t.type === 'expense') m.set(t.categoryId, (m.get(t.categoryId) || 0) + t.amount);
+      for (const t of l) if (t.type === 'expense' && !isSave(t)) m.set(t.categoryId, (m.get(t.categoryId) || 0) + t.amount);
       return m;
     };
-    const now = byCat(list), prev = byCat(Money.txnsOf(Money.shiftMonth(ym, -1)));
+    const prevList = Money.txnsOf(Money.shiftMonth(ym, -1));
+    const now = byCat(list), prev = byCat(prevList);
     const cats = [...new Set([...now.keys(), ...prev.keys()])]
       .map((id) => ({ cat: Money.catOf(id), now: now.get(id) || 0, prev: prev.get(id) || 0 }))
       .sort((a, b) => b.now - a.now || b.prev - a.prev);
-    return { ym, days, daily, passed, income, expense, cats, prevExpense: [...prev.values()].reduce((s, v) => s + v, 0) };
+    return {
+      ym, days, daily, passed, income, expense, save, spend: expense - save, cats,
+      prevSpend: [...prev.values()].reduce((s, v) => s + v, 0), prevSave: saveSum(prevList),
+    };
   }
 
   function dailyChart(d) {
@@ -67,8 +83,8 @@ const Stats = (() => {
       const label = `${i + 1} ${SHORT_M[+d.ym.slice(5) - 1]}`;
       if (v > 0) s += `<path d="${barPath(x, top + h - bh, bw, bh, 2)}" class="bar-out"/>`;
       // พื้นที่แตะกว้างกว่าแท่ง
-      s += `<rect x="${PADL + i * slot}" y="${top}" width="${slot}" height="${h}" class="hit" data-tip="${tip([label, v ? `จ่าย ${fmt(v)}` : 'ไม่มีรายจ่าย'])}"/>`;
-      if (i === 0 || (i + 1) % 5 === 0 || i === d.days - 1 && (i + 1) % 5 > 2)
+      s += `<rect x="${PADL + i * slot}" y="${top}" width="${slot}" height="${h}" class="hit" data-tip="${tip([label, v ? `จ่ายจริง ${fmt(v)}` : 'ไม่มีรายจ่าย'])}"/>`;
+      if (i === 0 || (i + 1) % 5 === 0 || (i === d.days - 1 && (i + 1) % 5 > 2))
         s += `<text x="${PADL + i * slot + slot / 2}" y="${H - 6}" class="tick" text-anchor="middle">${i + 1}</text>`;
     });
     if (avg > 0) {
@@ -76,18 +92,19 @@ const Stats = (() => {
       s += `<line x1="${PADL}" x2="${VW - PADR}" y1="${ay}" y2="${ay}" class="avg-line"/>`;
       s += `<text x="${VW - PADR}" y="${ay - 4}" class="avg-label" text-anchor="end">เฉลี่ย ${short(avg)}</text>`;
     }
-    return { svg: svgWrap(s, H, 'รายจ่ายรายวัน'), avg };
+    return { svg: svgWrap(s, H, 'รายจ่ายจริงรายวัน'), avg };
   }
 
   function renderMonth(ym) {
     const d = monthData(ym);
     const net = d.income - d.expense;
-    const rate = d.income > 0 ? Math.round((net / d.income) * 100) : null;
+    // เก็บได้ = รายรับ − จ่ายจริง (คือ ออม + คงเหลือ)
+    const rate = d.income > 0 ? Math.round(((d.income - d.spend) / d.income) * 100) : null;
     const ch = dailyChart(d);
     const maxDay = Math.max(...d.daily);
     const maxIdx = d.daily.indexOf(maxDay);
     const spentDays = d.daily.slice(0, d.passed || d.days).filter((v) => v > 0).length;
-    const diff = d.expense - d.prevExpense;
+    const diff = d.spend - d.prevSpend;
 
     const catRows = d.cats.slice(0, 10).map((c) => {
       const dv = c.now - c.prev;
@@ -104,22 +121,23 @@ const Stats = (() => {
     return `
       ${tiles([
         ['รายรับ', `+${fmt(d.income)}`, 'in'],
-        ['รายจ่าย', `−${fmt(d.expense)}`, 'out'],
-        ['คงเหลือ', `${net < 0 ? '−' : ''}${fmt(Math.abs(net))}`, net < 0 ? 'out' : ''],
-        ['ออมได้', rate === null ? '–' : `${rate}%`, '', rate === null ? 'ยังไม่มีรายรับ' : 'ของรายรับ'],
+        ['จ่ายจริง', `−${fmt(d.spend)}`, 'out', 'ไม่รวมเงินออม'],
+        ['ออม', fmt(d.save), 'save', rate === null ? '' : `เก็บได้ ${rate}% ของรายรับ`],
+        ['คงเหลือ', `${net < 0 ? '−' : ''}${fmt(Math.abs(net))}`, net < 0 ? 'out' : '', 'หลังหักจ่ายจริงและออม'],
       ])}
       <section class="card chart-card">
-        <div class="chart-head"><h3>รายจ่ายรายวัน</h3><span class="muted small">${ch.avg ? `เฉลี่ย ${fmt(Math.round(ch.avg))}/วัน` : ''}</span></div>
-        ${d.expense ? ch.svg : '<p class="muted small chart-empty">ยังไม่มีรายจ่ายในเดือนนี้</p>'}
-        ${d.expense ? `<div class="chart-notes">
+        <div class="chart-head"><h3>รายจ่ายจริงรายวัน</h3><span class="muted small">${ch.avg ? `เฉลี่ย ${fmt(Math.round(ch.avg))}/วัน` : ''}</span></div>
+        ${d.spend ? ch.svg : '<p class="muted small chart-empty">ยังไม่มีรายจ่ายในเดือนนี้</p>'}
+        ${d.spend ? `<div class="chart-notes">
           <span>วันที่จ่ายมากสุด <b>${maxIdx + 1} ${SHORT_M[+ym.slice(5) - 1]}</b> ${fmt(maxDay)}</span>
           <span>มีรายจ่าย <b>${spentDays}</b> จาก ${d.passed || d.days} วัน</span>
         </div>` : ''}
       </section>
       <section class="card chart-card">
         <div class="chart-head"><h3>เทียบกับเดือนก่อน</h3>
-          <span class="muted small">${d.prevExpense ? `รวม ${diff > 0 ? 'มากกว่า' : diff < 0 ? 'น้อยกว่า' : 'เท่ากับ'}เดิม${diff ? ` ${fmt(Math.abs(diff))}` : ''}` : 'เดือนก่อนไม่มีข้อมูล'}</span></div>
+          <span class="muted small">${d.prevSpend ? `จ่ายจริง${diff > 0 ? 'มากกว่า' : diff < 0 ? 'น้อยกว่า' : 'เท่ากับ'}เดิม${diff ? ` ${fmt(Math.abs(diff))}` : ''}` : 'เดือนก่อนไม่มีข้อมูล'}</span></div>
         ${catRows || '<p class="muted small chart-empty">ยังไม่มีรายจ่าย</p>'}
+        ${d.save || d.prevSave ? `<div class="cmp-save"><span class="cmp-dot lg-save"></span><span class="cmp-name">เงินออม <small class="muted">(ไม่นับเป็นรายจ่าย)</small></span><span class="cmp-amt">${fmt(d.save)}</span><span class="chg">เดือนก่อน ${fmt(d.prevSave)}</span></div>` : ''}
       </section>`;
   }
 
@@ -129,11 +147,12 @@ const Stats = (() => {
     const months = Array.from({ length: 12 }, (_, i) => {
       const ym = `${y}-${String(i + 1).padStart(2, '0')}`;
       const l = Money.txnsOf(ym);
-      return { ym, i, income: sumType(l, 'income'), expense: sumType(l, 'expense'), future: ym > cur, count: l.length };
+      const expense = sumType(l, 'expense'), save = saveSum(l);
+      return { ym, i, income: sumType(l, 'income'), expense, save, spend: expense - save, future: ym > cur, count: l.length };
     });
     const list = state.txns.filter((t) => t.date.startsWith(y));
     const m = new Map();
-    for (const t of list) if (t.type === 'expense') m.set(t.categoryId, (m.get(t.categoryId) || 0) + t.amount);
+    for (const t of list) if (t.type === 'expense' && !isSave(t)) m.set(t.categoryId, (m.get(t.categoryId) || 0) + t.amount);
     const cats = [...m].map(([id, v]) => ({ cat: Money.catOf(id), v })).sort((a, b) => b.v - a.v);
 
     // เงินออมสะสม ณ สิ้นแต่ละเดือน (เป้าออม + ลงทุน ที่นับรวม คิดจากยอดฝาก-ถอน)
@@ -156,22 +175,38 @@ const Stats = (() => {
   }
   const svgWrap = (inner, H, label) =>
     `<div class="chart"><svg viewBox="0 0 ${VW} ${H}" role="img" aria-label="${label}">${inner}</svg><div class="chart-tip" hidden></div></div>`;
+  const monthTick = (i, slot, H) => `<text x="${PADL + i * slot + slot / 2}" y="${H - 6}" class="tick" text-anchor="middle">${SHORT_M[i].replace('.', '').slice(0, 3)}</text>`;
 
   function incomeExpenseChart(d) {
     const H = 170, top = 10, h = H - top - 22;
-    const max = niceMax(Math.max(...d.months.map((m) => Math.max(m.income, m.expense)), 1));
+    const max = niceMax(Math.max(...d.months.map((m) => Math.max(m.income, m.spend)), 1));
     const pw = VW - PADL - PADR, slot = pw / 12, bw = Math.min(10, (slot - 6) / 2);
     let s = grid(h, top, max);
     for (const m of d.months) {
       const x0 = PADL + m.i * slot + (slot - bw * 2 - 2) / 2;
-      const hi = (m.income / max) * h, he = (m.expense / max) * h;
+      const hi = (m.income / max) * h, he = (m.spend / max) * h;
       if (hi) s += `<path d="${barPath(x0, top + h - hi, bw, hi, 3)}" class="bar-in"/>`;
       if (he) s += `<path d="${barPath(x0 + bw + 2, top + h - he, bw, he, 3)}" class="bar-out"/>`;
-      const net = m.income - m.expense;
-      s += `<rect x="${PADL + m.i * slot}" y="${top}" width="${slot}" height="${h}" class="hit" data-tip="${tip([`${SHORT_M[m.i]} ${thYear(d.y)}`, `รายรับ +${fmt(m.income)}`, `รายจ่าย −${fmt(m.expense)}`, `คงเหลือ ${net < 0 ? '−' : ''}${fmt(Math.abs(net))}`])}"/>`;
-      s += `<text x="${PADL + m.i * slot + slot / 2}" y="${H - 6}" class="tick" text-anchor="middle">${SHORT_M[m.i].replace('.', '').slice(0, 3)}</text>`;
+      s += `<rect x="${PADL + m.i * slot}" y="${top}" width="${slot}" height="${h}" class="hit" data-tip="${tip([`${SHORT_M[m.i]} ${thYear(d.y)}`, `รายรับ +${fmt(m.income)}`, `จ่ายจริง −${fmt(m.spend)}`, `ออม ${fmt(m.save)}`])}"/>`;
+      s += monthTick(m.i, slot, H);
     }
-    return svgWrap(s, H, 'รายรับและรายจ่ายรายเดือน');
+    return svgWrap(s, H, 'รายรับและรายจ่ายจริงรายเดือน');
+  }
+
+  // ออมแต่ละเดือน (เงินที่โอนไปออมจากหน้ารายรับรายจ่าย)
+  function saveChart(d) {
+    const H = 130, top = 12, h = H - top - 22;
+    const max = niceMax(Math.max(...d.months.map((m) => m.save), 1));
+    const pw = VW - PADL - PADR, slot = pw / 12, bw = Math.min(14, slot - 6);
+    let s = grid(h, top, max);
+    for (const m of d.months) {
+      const x = PADL + m.i * slot + (slot - bw) / 2, bh = (m.save / max) * h;
+      if (bh) s += `<path d="${barPath(x, top + h - bh, bw, bh, 3)}" class="bar-save"/>`;
+      const pct = m.income > 0 && m.save ? ` (${Math.round((m.save / m.income) * 100)}% ของรายรับ)` : '';
+      s += `<rect x="${PADL + m.i * slot}" y="${top}" width="${slot}" height="${h}" class="hit" data-tip="${tip([`${SHORT_M[m.i]} ${thYear(d.y)}`, m.save ? `ออม ${fmt(m.save)}${pct}` : 'ไม่ได้ออม'])}"/>`;
+      s += monthTick(m.i, slot, H);
+    }
+    return svgWrap(s, H, 'ออมแต่ละเดือน');
   }
 
   function netChart(d) {
@@ -189,7 +224,7 @@ const Stats = (() => {
       if (v > 0) s += `<path d="${barPath(x, y0 - bh, bw, bh, 3)}" class="bar-pos"/>`;
       if (v < 0) s += `<path d="${barPathDown(x, y0, bw, bh, 3)}" class="bar-neg"/>`;
       s += `<rect x="${PADL + i * slot}" y="${top}" width="${slot}" height="${h}" class="hit" data-tip="${tip([`${SHORT_M[i]} ${thYear(d.y)}`, m.count ? `คงเหลือ ${v < 0 ? '−' : '+'}${fmt(Math.abs(v))}` : 'ไม่มีรายการ'])}"/>`;
-      s += `<text x="${PADL + i * slot + slot / 2}" y="${H - 6}" class="tick" text-anchor="middle">${SHORT_M[i].replace('.', '').slice(0, 3)}</text>`;
+      s += monthTick(i, slot, H);
     });
     return svgWrap(s, H, 'คงเหลือแต่ละเดือน');
   }
@@ -214,44 +249,51 @@ const Stats = (() => {
         s += `<circle cx="${X(i)}" cy="${Y(v)}" r="4" class="dot"/>`;
         s += `<rect x="${PADL + i * slot}" y="${top}" width="${slot}" height="${h}" class="hit" data-tip="${tip([`สิ้น ${SHORT_M[i]} ${thYear(d.y)}`, `เงินออม ${fmt(v)}`])}"/>`;
       }
-      s += `<text x="${X(i)}" y="${H - 6}" class="tick" text-anchor="middle">${SHORT_M[i].replace('.', '').slice(0, 3)}</text>`;
+      s += monthTick(i, slot, H);
     });
     // ป้ายตัวเลขเฉพาะจุดล่าสุด
     if (last >= 0) s += `<text x="${Math.min(pts[last][0], VW - PADR - 2)}" y="${pts[last][1] - 9}" class="pt-label" text-anchor="${pts[last][0] > VW - 60 ? 'end' : 'middle'}">${short(known[known.length - 1])}</text>`;
     return svgWrap(s, H, 'เงินออมสะสม');
   }
 
+  const num = (v) => `${v < 0 ? '−' : ''}${money.format(Math.abs(Math.round(v)))}`;
+
   function renderYear(y) {
     const d = yearData(y);
-    const inc = d.months.reduce((s, m) => s + m.income, 0), exp = d.months.reduce((s, m) => s + m.expense, 0);
+    const sum = (k) => d.months.reduce((s, m) => s + m[k], 0);
+    const inc = sum('income'), exp = sum('expense'), spend = sum('spend'), saveY = sum('save');
     const active = d.months.filter((m) => m.count);
-    const avgExp = active.length ? exp / active.length : 0;
-    const top = active.length ? active.reduce((a, b) => (b.expense > a.expense ? b : a)) : null;
+    const avgSpend = active.length ? spend / active.length : 0;
+    const top = active.length ? active.reduce((a, b) => (b.spend > a.spend ? b : a)) : null;
     const net = inc - exp;
     const maxCat = d.cats.length ? d.cats[0].v : 1;
     const shownCats = d.cats.length > 8 ? [...d.cats.slice(0, 7), { cat: { name: `อื่นๆ (${d.cats.length - 7} หมวด)`, color: '#94a3b8' }, v: d.cats.slice(7).reduce((s, c) => s + c.v, 0) }] : d.cats;
 
     const table = d.months.filter((m) => m.count).map((m) => {
       const n = m.income - m.expense;
-      return `<tr><td>${SHORT_M[m.i]}</td><td class="in">+${fmt(m.income)}</td><td class="out">−${fmt(m.expense)}</td><td class="${n < 0 ? 'out' : ''}">${n < 0 ? '−' : ''}${fmt(Math.abs(n))}</td></tr>`;
+      return `<tr><td>${SHORT_M[m.i]}</td><td class="in">${num(m.income)}</td><td class="out">${num(m.spend)}</td><td class="sv">${m.save ? num(m.save) : '–'}</td><td class="${n < 0 ? 'out' : ''}">${num(n)}</td></tr>`;
     }).join('');
 
     return `
       ${tiles([
         ['รายรับทั้งปี', `+${fmt(inc)}`, 'in'],
-        ['รายจ่ายทั้งปี', `−${fmt(exp)}`, 'out'],
-        ['คงเหลือทั้งปี', `${net < 0 ? '−' : ''}${fmt(Math.abs(net))}`, net < 0 ? 'out' : ''],
-        ['จ่ายเฉลี่ย/เดือน', fmt(Math.round(avgExp)), '', active.length ? `จาก ${active.length} เดือนที่มีข้อมูล` : ''],
+        ['จ่ายจริงทั้งปี', `−${fmt(spend)}`, 'out', active.length ? `เฉลี่ย ${fmt(Math.round(avgSpend))}/เดือน` : ''],
+        ['ออมทั้งปี', fmt(saveY), 'save', inc > 0 ? `${Math.round((saveY / inc) * 100)}% ของรายรับ` : ''],
+        ['คงเหลือทั้งปี', `${net < 0 ? '−' : ''}${fmt(Math.abs(net))}`, net < 0 ? 'out' : '', 'หลังหักจ่ายจริงและออม'],
       ])}
       ${!active.length ? '<section class="card chart-card"><p class="muted small chart-empty">ปีนี้ยังไม่มีรายการ</p></section>' : `
       <section class="card chart-card">
-        <div class="chart-head"><h3>รายรับ-รายจ่ายรายเดือน</h3>
-          <span class="legend"><i class="lg-in"></i>รายรับ <i class="lg-out"></i>รายจ่าย</span></div>
+        <div class="chart-head"><h3>รายรับ-จ่ายจริงรายเดือน</h3>
+          <span class="legend"><i class="lg-in"></i>รายรับ <i class="lg-out"></i>จ่ายจริง</span></div>
         ${incomeExpenseChart(d)}
-        ${top ? `<div class="chart-notes"><span>เดือนที่จ่ายมากสุด <b>${SHORT_M[top.i]}</b> ${fmt(top.expense)}</span></div>` : ''}
+        ${top ? `<div class="chart-notes"><span>เดือนที่จ่ายจริงมากสุด <b>${SHORT_M[top.i]}</b> ${fmt(top.spend)}</span><span>ไม่รวมเงินออม</span></div>` : ''}
       </section>
+      ${saveY ? `<section class="card chart-card">
+        <div class="chart-head"><h3>ออมแต่ละเดือน</h3><span class="muted small">รวม ${fmt(saveY)}</span></div>
+        ${saveChart(d)}
+      </section>` : ''}
       <section class="card chart-card">
-        <div class="chart-head"><h3>คงเหลือแต่ละเดือน</h3><span class="muted small">รายรับ − รายจ่าย</span></div>
+        <div class="chart-head"><h3>คงเหลือแต่ละเดือน</h3><span class="muted small">รายรับ − จ่ายจริง − ออม</span></div>
         ${netChart(d)}
       </section>
       ${d.savings ? `<section class="card chart-card">
@@ -259,17 +301,17 @@ const Stats = (() => {
         ${savingsChart(d)}
       </section>` : ''}
       <section class="card chart-card">
-        <div class="chart-head"><h3>รายจ่ายตามหมวดทั้งปี</h3></div>
+        <div class="chart-head"><h3>จ่ายจริงตามหมวดทั้งปี</h3></div>
         ${shownCats.map((c) => `
           <div class="ycat">
             <div class="ycat-top"><span class="cmp-dot" style="background:${c.cat.color}"></span><span class="cmp-name">${esc(c.cat.name)}</span>
-              <span class="muted small">${exp ? Math.round((c.v / exp) * 100) : 0}%</span><span class="cmp-amt">${fmt(c.v)}</span></div>
+              <span class="muted small">${spend ? Math.round((c.v / spend) * 100) : 0}%</span><span class="cmp-amt">${fmt(c.v)}</span></div>
             <div class="ycat-bar"><div style="width:${Math.max(1.5, (c.v / maxCat) * 100)}%"></div></div>
           </div>`).join('') || '<p class="muted small chart-empty">ยังไม่มีรายจ่าย</p>'}
       </section>
       <section class="card chart-card">
-        <div class="chart-head"><h3>ตารางรายเดือน</h3></div>
-        <table class="ytable"><thead><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr></thead><tbody>${table}</tbody></table>
+        <div class="chart-head"><h3>ตารางรายเดือน</h3><span class="muted small">หน่วย: บาท</span></div>
+        <table class="ytable"><thead><tr><th>เดือน</th><th>รายรับ</th><th>จ่ายจริง</th><th>ออม</th><th>คงเหลือ</th></tr></thead><tbody>${table}</tbody></table>
       </section>`}`;
   }
 
@@ -323,5 +365,5 @@ const Stats = (() => {
     }
   });
 
-  return { render, monthData, yearData };
+  return { render, monthData, yearData, isSave };
 })();

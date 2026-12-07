@@ -13,6 +13,7 @@
   --out-bg: #ffedd5;
   --c-in: #15803d;   /* สีกราฟ (โหมดมืดใช้ค่าที่ผ่านการตรวจสำหรับพื้นมืด) */
   --c-out: #c2410c;
+  --c-save: #2563eb;
   --danger: #b91c1c;
   --radius: 18px;
   --shadow: 0 1px 2px rgba(16, 24, 22, .04), 0 4px 16px rgba(16, 24, 22, .05);
@@ -26,14 +27,14 @@
   html:not([data-mode="light"]) {
     --bg: #0e1312; --card: #182020; --text: #e9f0ee; --muted: #93a29f;
     --line: #26302e; --primary: #2dd4bf; --primary-2: #0f766e; --on-primary: #04211e;
-    --c-in: #16a34a; --c-out: #ea580c; --in: #4ade80; --in-bg: #14532d55; --out: #fb923c; --out-bg: #7c2d1255; --danger: #f87171;
+    --c-in: #16a34a; --c-out: #ea580c; --c-save: #3b82f6; --in: #4ade80; --in-bg: #14532d55; --out: #fb923c; --out-bg: #7c2d1255; --danger: #f87171;
     --shadow: none; --card-border: var(--line); color-scheme: dark;
   }
 }
 html[data-mode="dark"] {
     --bg: #0e1312; --card: #182020; --text: #e9f0ee; --muted: #93a29f;
     --line: #26302e; --primary: #2dd4bf; --primary-2: #0f766e; --on-primary: #04211e;
-    --c-in: #16a34a; --c-out: #ea580c; --in: #4ade80; --in-bg: #14532d55; --out: #fb923c; --out-bg: #7c2d1255; --danger: #f87171;
+    --c-in: #16a34a; --c-out: #ea580c; --c-save: #3b82f6; --in: #4ade80; --in-bg: #14532d55; --out: #fb923c; --out-bg: #7c2d1255; --danger: #f87171;
     --shadow: none; --card-border: var(--line); color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -554,7 +555,7 @@ dialog label.check-line { flex-direction: row; align-items: flex-start; gap: 10p
 .stat-tile { padding: 12px 14px; margin: 0; }
 .stat-tile .k { color: var(--muted); font-size: .78rem; }
 .stat-tile .v { font-weight: 600; font-size: clamp(.95rem, 4.6vw, 1.15rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stat-tile .v.in { color: var(--in); } .stat-tile .v.out { color: var(--out); }
+.stat-tile .v.in { color: var(--in); } .stat-tile .v.out { color: var(--out); } .stat-tile .v.save { color: var(--c-save); }
 .stat-tile .s { color: var(--muted); font-size: .72rem; }
 .chart-card { padding: 14px 14px 12px; margin-top: 12px; }
 .chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
@@ -566,6 +567,7 @@ dialog label.check-line { flex-direction: row; align-items: flex-start; gap: 10p
 .chart .axis { stroke: var(--muted); stroke-opacity: .45; stroke-width: 1; }
 .chart .bar-in { fill: var(--c-in); }
 .chart .bar-out { fill: var(--c-out); }
+.chart .bar-save { fill: var(--c-save); }
 .chart .bar-pos { fill: var(--primary); }
 .chart .bar-neg { fill: var(--c-out); }
 .chart .line { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
@@ -583,7 +585,8 @@ dialog label.check-line { flex-direction: row; align-items: flex-start; gap: 10p
 .legend { display: inline-flex; align-items: center; gap: 5px; font-size: .78rem; color: var(--muted); }
 .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .legend i + * { margin-right: 6px; }
-.legend .lg-in { background: var(--c-in); } .legend .lg-out { background: var(--c-out); margin-left: 6px; }
+.legend .lg-in { background: var(--c-in); } .legend .lg-out { background: var(--c-out); margin-left: 6px; } .legend .lg-save { background: var(--c-save); margin-left: 6px; }
+.chart-head .chart-sub { width: 100%; }
 .cmp-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: .88rem; }
 .cmp-row:first-of-type { border-top: 0; }
 .cmp-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
@@ -600,4 +603,7 @@ dialog label.check-line { flex-direction: row; align-items: flex-start; gap: 10p
 .ytable th { color: var(--muted); font-weight: 500; text-align: right; padding: 4px 2px 6px; }
 .ytable th:first-child, .ytable td:first-child { text-align: left; }
 .ytable td { text-align: right; padding: 7px 2px; border-top: 1px solid var(--line); white-space: nowrap; }
-.ytable td.in { color: var(--in); } .ytable td.out { color: var(--out); }
+.ytable td.in { color: var(--in); } .ytable td.out { color: var(--out); } .ytable td.sv { color: var(--c-save); }
+.ytable { font-size: .78rem; }
+.cmp-save { display: flex; align-items: center; gap: 8px; padding: 10px 0 2px; margin-top: 4px; border-top: 1px dashed var(--line); font-size: .88rem; }
+.cmp-dot.lg-save { background: var(--c-save); }
