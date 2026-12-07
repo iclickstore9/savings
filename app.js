@@ -2,7 +2,7 @@
 
 /* ================= ข้อมูล ================= */
 const STORAGE_KEY = 'kapook-om-v1'; // อย่าเปลี่ยน — เป็นที่เก็บข้อมูล
-const APP_VERSION = '30';
+const APP_VERSION = '31';
 // ชุดข้อมูลทั้งหมด (ต้องตรงกับ NAMES ใน cloud.js)
 const COLLECTIONS = ['goals', 'entries', 'txns', 'categories', 'recurring', 'plans', 'daily'];
 // 15 อันแรกแสดงตลอด ที่เหลือกด "แสดงเพิ่มเติม"
@@ -165,6 +165,8 @@ function route() {
   if (m && goalById(m[1])) return { view: 'goal', id: m[1] };
   const mm = location.hash.match(/^#\/money(?:\/(\d{4}-\d{2}))?$/);
   if (mm) return { view: 'money', month: mm[1] || Money.curMonth() };
+  const ms = location.hash.match(/^#\/stats(?:\/(\d{4})(?:-(\d{2}))?)?$/);
+  if (ms) return ms[1] && !ms[2] ? { view: 'stats', kind: 'year', key: ms[1] } : { view: 'stats', kind: 'month', key: ms[1] ? `${ms[1]}-${ms[2]}` : Money.curMonth() };
   return { view: 'home' };
 }
 
@@ -173,11 +175,15 @@ function render(opts) {
   const r = route();
   const app = $('#app');
   document.querySelectorAll('.tabbar a').forEach((a) =>
-    a.classList.toggle('active', a.dataset.tab === (r.view === 'money' ? 'money' : 'save')));
+    a.classList.toggle('active', a.dataset.tab === (r.view === 'money' || r.view === 'stats' ? 'money' : 'save')));
   if (r.view === 'money') {
     $('#title').textContent = 'รายรับรายจ่าย';
     $('#backBtn').hidden = true;
     app.innerHTML = Money.renderMoney(r.month);
+  } else if (r.view === 'stats') {
+    $('#title').textContent = 'กราฟวิเคราะห์';
+    $('#backBtn').hidden = false;
+    app.innerHTML = Stats.render(r);
   } else if (r.view === 'goal') {
     const g = goalById(r.id);
     $('#title').textContent = g.name;
@@ -1051,6 +1057,7 @@ $('#app').addEventListener('click', (ev) => {
 $('#fab').addEventListener('click', () => {
   const r = route();
   if (r.view === 'money') return Money.openTxnForm({ month: r.month });
+  if (r.view === 'stats') return Money.openTxnForm({ month: r.kind === 'month' ? r.key : Money.curMonth() });
   openEntryForm({ goalId: r.view === 'goal' ? r.id : undefined });
 });
 $('#backBtn').addEventListener('click', () => {

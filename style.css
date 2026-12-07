@@ -11,6 +11,8 @@
   --in-bg: #dcfce7;
   --out: #c2410c;
   --out-bg: #ffedd5;
+  --c-in: #15803d;   /* สีกราฟ (โหมดมืดใช้ค่าที่ผ่านการตรวจสำหรับพื้นมืด) */
+  --c-out: #c2410c;
   --danger: #b91c1c;
   --radius: 18px;
   --shadow: 0 1px 2px rgba(16, 24, 22, .04), 0 4px 16px rgba(16, 24, 22, .05);
@@ -24,14 +26,14 @@
   html:not([data-mode="light"]) {
     --bg: #0e1312; --card: #182020; --text: #e9f0ee; --muted: #93a29f;
     --line: #26302e; --primary: #2dd4bf; --primary-2: #0f766e; --on-primary: #04211e;
-    --in: #4ade80; --in-bg: #14532d55; --out: #fb923c; --out-bg: #7c2d1255; --danger: #f87171;
+    --c-in: #16a34a; --c-out: #ea580c; --in: #4ade80; --in-bg: #14532d55; --out: #fb923c; --out-bg: #7c2d1255; --danger: #f87171;
     --shadow: none; --card-border: var(--line); color-scheme: dark;
   }
 }
 html[data-mode="dark"] {
     --bg: #0e1312; --card: #182020; --text: #e9f0ee; --muted: #93a29f;
     --line: #26302e; --primary: #2dd4bf; --primary-2: #0f766e; --on-primary: #04211e;
-    --in: #4ade80; --in-bg: #14532d55; --out: #fb923c; --out-bg: #7c2d1255; --danger: #f87171;
+    --c-in: #16a34a; --c-out: #ea580c; --in: #4ade80; --in-bg: #14532d55; --out: #fb923c; --out-bg: #7c2d1255; --danger: #f87171;
     --shadow: none; --card-border: var(--line); color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -371,6 +373,7 @@ html, body { overflow-x: clip; }
 /* ---------- หน้ารายรับรายจ่าย ---------- */
 .month-nav { display: flex; align-items: center; justify-content: space-between; margin: 0 -6px 8px; }
 .month-nav h2 { margin: 0; font-size: 1.1rem; font-weight: 600; }
+.month-nav .icon-btn:disabled { opacity: .3; }
 
 .money-summary { padding: 18px; }
 .ms-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -544,3 +547,57 @@ dialog label.check-line { flex-direction: row; align-items: flex-start; gap: 10p
 .st-sum b { color: var(--text); font-weight: 600; }
 .st-sum .amt { font-weight: 600; }
 .link-btn.icon-only { padding: 4px; }
+
+/* ---------- กราฟวิเคราะห์ ---------- */
+.stats-mode { margin-bottom: 6px; }
+.stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 6px 0 4px; }
+.stat-tile { padding: 12px 14px; margin: 0; }
+.stat-tile .k { color: var(--muted); font-size: .78rem; }
+.stat-tile .v { font-weight: 600; font-size: clamp(.95rem, 4.6vw, 1.15rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-tile .v.in { color: var(--in); } .stat-tile .v.out { color: var(--out); }
+.stat-tile .s { color: var(--muted); font-size: .72rem; }
+.chart-card { padding: 14px 14px 12px; margin-top: 12px; }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.chart-head h3 { margin: 0; font-size: .95rem; font-weight: 600; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .tick { font-size: 9px; fill: var(--muted); font-family: inherit; }
+.chart .gridl { stroke: var(--line); stroke-width: 1; }
+.chart .axis { stroke: var(--muted); stroke-opacity: .45; stroke-width: 1; }
+.chart .bar-in { fill: var(--c-in); }
+.chart .bar-out { fill: var(--c-out); }
+.chart .bar-pos { fill: var(--primary); }
+.chart .bar-neg { fill: var(--c-out); }
+.chart .line { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .area { fill: var(--primary); fill-opacity: .12; }
+.chart .dot { fill: var(--primary); stroke: var(--card); stroke-width: 2; }
+.chart .avg-line { stroke: var(--text); stroke-opacity: .55; stroke-width: 1; stroke-dasharray: 4 3; }
+.chart .avg-label, .chart .pt-label { font-size: 9.5px; fill: var(--text); font-family: inherit; font-weight: 500; }
+.chart .hit { fill: transparent; cursor: pointer; }
+.chart .hit.on { fill: var(--text); fill-opacity: .06; }
+.chart-tip { position: absolute; top: -6px; z-index: 2; background: var(--text); color: var(--card); border-radius: 10px; padding: 6px 10px; font-size: .78rem; line-height: 1.45; pointer-events: none; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.chart-tip b { font-weight: 600; }
+.chart-notes { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .78rem; color: var(--muted); margin-top: 8px; }
+.chart-notes b { color: var(--text); font-weight: 600; }
+.chart-empty { margin: 8px 0; }
+.legend { display: inline-flex; align-items: center; gap: 5px; font-size: .78rem; color: var(--muted); }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.legend i + * { margin-right: 6px; }
+.legend .lg-in { background: var(--c-in); } .legend .lg-out { background: var(--c-out); margin-left: 6px; }
+.cmp-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: .88rem; }
+.cmp-row:first-of-type { border-top: 0; }
+.cmp-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.cmp-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-amt { font-weight: 600; white-space: nowrap; }
+.chg { display: inline-flex; align-items: center; gap: 2px; font-size: .74rem; color: var(--muted); min-width: 74px; justify-content: flex-end; white-space: nowrap; }
+.chg .ico { width: 13px; height: 13px; }
+.chg.up { color: var(--out); } .chg.down { color: var(--in); }
+.ycat { padding: 6px 0; }
+.ycat-top { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
+.ycat-bar { height: 6px; background: var(--line); border-radius: 3px; margin: 6px 0 0 18px; overflow: hidden; }
+.ycat-bar div { height: 100%; background: var(--primary); border-radius: 3px; }
+.ytable { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.ytable th { color: var(--muted); font-weight: 500; text-align: right; padding: 4px 2px 6px; }
+.ytable th:first-child, .ytable td:first-child { text-align: left; }
+.ytable td { text-align: right; padding: 7px 2px; border-top: 1px solid var(--line); white-space: nowrap; }
+.ytable td.in { color: var(--in); } .ytable td.out { color: var(--out); }

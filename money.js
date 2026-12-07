@@ -250,6 +250,15 @@ window.Money = (() => {
         ${ico('chevron-right', 'muted-ico')}
       </button>
 
+      <button class="card plan-card" data-mact="stats">
+        <div class="plan-ico">${ico('trending-up')}</div>
+        <div class="plan-text">
+          <div class="plan-title">กราฟวิเคราะห์</div>
+          <div class="plan-sub">รายจ่ายรายวัน เทียบเดือนก่อน และภาพรวมทั้งปี</div>
+        </div>
+        ${ico('chevron-right', 'muted-ico')}
+      </button>
+
       <div class="quick-links">
         <button class="ql" data-mact="recurring">${ico('repeat')}<span>รายการประจำ</span><b>${state.recurring.length}</b></button>
         <button class="ql" data-mact="categories">${ico('tags')}<span>หมวดหมู่</span><b>${state.categories.length}</b></button>
@@ -557,6 +566,7 @@ window.Money = (() => {
     else if (mact === 'categories') openCatList();
     else if (mact === 'save-left') openSaveLeft();
     else if (mact === 'budget') Budget.open();
+    else if (mact === 'stats') location.hash = `#/stats/${lastMonth || curMonth()}`;
   });
 
   /* ================= ฟอร์มรายรับ/รายจ่าย ================= */
