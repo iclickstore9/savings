@@ -2,7 +2,7 @@
 
 /* ================= ข้อมูล ================= */
 const STORAGE_KEY = 'kapook-om-v1'; // อย่าเปลี่ยน — เป็นที่เก็บข้อมูล
-const APP_VERSION = '32';
+const APP_VERSION = '33';
 // ชุดข้อมูลทั้งหมด (ต้องตรงกับ NAMES ใน cloud.js)
 const COLLECTIONS = ['goals', 'entries', 'txns', 'categories', 'recurring', 'plans', 'daily'];
 // 15 อันแรกแสดงตลอด ที่เหลือกด "แสดงเพิ่มเติม"
@@ -353,7 +353,7 @@ function goalCard(g) {
     sub = parts.join(' · ');
     if (g.target) ratio = bal / g.target;
   }
-  if (g.excludeTotal && t !== 'debt') amountLabel = 'ไม่นับรวม';
+  if (g.excludeTotal) amountLabel = 'ไม่นับรวม';
   return `
     <button class="card goal-card" data-goal="${g.id}">
       <div class="goal-head">
@@ -384,7 +384,7 @@ function renderHome() {
   const counted = (g) => !g.excludeTotal;
   const savingTotal = [...byType.saving, ...byType.invest].filter(counted).reduce((s, g) => s + goalValue(g), 0);
   const excludedCount = [...byType.saving, ...byType.invest].filter((g) => !counted(g)).length;
-  const debtLeft = byType.debt.reduce((s, g) => s + debtInfo(g).remaining, 0);
+  const debtLeft = byType.debt.filter(counted).reduce((s, g) => s + debtInfo(g).remaining, 0);
   const ym = today().slice(0, 7);
   const savingIds = new Set(byType.saving.filter(counted).map((g) => g.id));
   const thisMonth = state.entries.filter((e) => savingIds.has(e.goalId) && e.date.startsWith(ym)).reduce((s, e) => s + signed(e), 0);
@@ -401,7 +401,7 @@ function renderHome() {
         : `ต้นทุน ${fmt(investCostAll)}`;
     }
     if (k === 'debt') return `คงเหลือ <b>${fmt(debtLeft)}</b>`;
-    if (k === 'accrue') return `สะสม <b>${fmt(byType.accrue.reduce((s, g) => s + debtInfo(g).paid, 0))}</b>`;
+    if (k === 'accrue') return `สะสม <b>${fmt(byType.accrue.filter(counted).reduce((s, g) => s + debtInfo(g).paid, 0))}</b>`;
     return '';
   };
 
@@ -746,6 +746,7 @@ function openGoalForm(id) {
   goalForm.target.value = g?.target || '';
   goalForm.monthly.value = g?.monthly || '';
   goalForm.excludeTotal.checked = !!g?.excludeTotal;
+  goalForm.debtExclude.checked = !!g?.excludeTotal;
   goalForm.installment.value = g?.installment || '';
   goalForm.installments.value = g?.installments || '';
   goalForm.period.value = g?.period || 'month';
@@ -777,7 +778,7 @@ goalForm.addEventListener('submit', (ev) => {
     note: goalForm.note.value.trim(),
     target: type === 'debt' ? 0 : numOr0(goalForm.target.value),
     monthly: type === 'debt' ? 0 : numOr0(goalForm.monthly.value),
-    excludeTotal: type !== 'debt' && goalForm.excludeTotal.checked,
+    excludeTotal: type === 'debt' ? goalForm.debtExclude.checked : goalForm.excludeTotal.checked,
   };
   if (type === 'debt' && goalForm.debtMode.value === 'steps') {
     const steps = formSteps

@@ -69,7 +69,7 @@
         if (!isCur && g.createdAt > nextStart && !state.entries.some((e) => e.goalId === g.id)) continue;
         const k = kind(g);
         const target = numOr0(g.target);
-        const base = { name: g.name, color: g.color || '#0f766e', month: monthNet(g), excluded: !!g.excludeTotal && (k === 'saving' || k === 'invest') };
+        const base = { name: g.name, color: g.color || '#0f766e', month: monthNet(g), excluded: !!g.excludeTotal };
         if (k === 'saving') {
           const value = balanceOf(g.id);
           groups.saving.push({ ...base, value, target, ratio: target ? value / target : null });
@@ -91,8 +91,8 @@
         monthSaving: sum(groups.saving.filter((x) => !x.excluded), (x) => x.month),
         monthInvest: sum(groups.invest.filter((x) => !x.excluded), (x) => x.month),
         debtPaid: sum(groups.debt, (x) => Math.max(0, x.month)),
-        debtLeft: sum(groups.debt, (x) => x.info.remaining),
-        accrueTotal: sum(groups.accrue, (x) => x.info.paid),
+        debtLeft: sum(groups.debt.filter((x) => !x.excluded), (x) => x.info.remaining),
+        accrueTotal: sum(groups.accrue.filter((x) => !x.excluded), (x) => x.info.paid),
         pie: counted.filter((x) => x.value > 0),
         count: Object.values(groups).reduce((s, a) => s + a.length, 0),
       };
@@ -272,7 +272,7 @@
         for (const x of G.debt) {
           const i = x.info;
           item({
-            name: x.name, color: x.color, value: fmt(i.remaining),
+            name: x.name, color: x.color, value: fmt(i.remaining), tag: x.excluded ? 'ไม่นับรวม' : '',
             left: !i.remaining ? 'จ่ายครบแล้ว' : i.mode === 'steps' ? `จ่ายแล้ว ${fmt(i.paid)} จาก ${fmt(i.total)}` : `ส่งแล้ว ${i.paidCount}/${i.count} งวด · เหลือ ${i.left} งวด`,
             right: x.month > 0 ? `เดือนนี้ ${fmt(x.month)}` : '', rightColor: A, ratio: x.ratio,
           });
@@ -283,7 +283,7 @@
         for (const x of G.accrue) {
           const i = x.info;
           item({
-            name: x.name, color: x.color, value: fmt(i.paid),
+            name: x.name, color: x.color, value: fmt(i.paid), tag: x.excluded ? 'ไม่นับรวม' : '',
             left: i.left ? `ส่งแล้ว ${i.paidCount}/${i.count} งวด · เหลือ ${i.left} งวด` : `ส่งครบ ${i.count} งวดแล้ว`,
             right: x.month > 0 ? `เดือนนี้ +${fmt(x.month)}` : '', rightColor: A, ratio: x.ratio,
           });
